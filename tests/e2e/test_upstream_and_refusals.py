@@ -174,8 +174,7 @@ def test_quota_halted_trial_is_never_valid_and_resume_completes_the_slot(e2e_run
     assert resumed.returncode == 0, resumed.stdout
     assert (e2e_run.run_dir / "set-aside-trials" / quota_trial).is_dir()
     assert any(
-        row.get("type") == "set_aside" and row.get("trial") == quota_trial
-        for row in e2e_run.events
+        row.get("type") == "set_aside" and row.get("trial") == quota_trial for row in e2e_run.events
     )
     replacements = {
         path.name for path in (e2e_run.run_dir / "harbor-job").iterdir() if path.is_dir()
