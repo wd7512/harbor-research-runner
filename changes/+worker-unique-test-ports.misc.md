@@ -1,1 +1,0 @@
-Integration tests choose proxy ports from a block reserved for each test worker instead of the kernel's ephemeral range, so a port cannot be taken between reservation and bind when many workers run at once.
