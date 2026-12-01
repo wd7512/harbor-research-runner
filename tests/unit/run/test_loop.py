@@ -345,11 +345,13 @@ def test_run_folder_finish_clears_write_bits_from_nested_directories(tmp_path: P
     (deepest / "reward.txt").write_text("1", encoding="utf-8")
     directories = (run_dir, run_dir / "harbor-job", run_dir / "harbor-job" / "trial-a", deepest)
     expected_modes = {path: stat.S_IMODE(path.stat().st_mode) & ~0o222 for path in directories}
+    # Relative to the created mode, so the test holds under any umask (Slurm jobs use 077).
+    expected_file_mode = stat.S_IMODE((deepest / "reward.txt").stat().st_mode) & ~0o222
 
     make_read_only(run_dir)
 
     assert {path: stat.S_IMODE(path.stat().st_mode) for path in directories} == expected_modes
-    assert stat.S_IMODE((deepest / "reward.txt").stat().st_mode) == 0o444
+    assert stat.S_IMODE((deepest / "reward.txt").stat().st_mode) == expected_file_mode
 
 
 def _chmod_refused_for(monkeypatch: pytest.MonkeyPatch, refused: Path) -> None:
