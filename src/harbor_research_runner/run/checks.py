@@ -222,6 +222,8 @@ def run_checks(
     def model_card_check() -> tuple[bool, str]:
         if card.withdrawn:
             return False, card.reason or "model card is withdrawn"
+        if job.variant is not None and job.variant not in card.variants:
+            return False, f"job variant {job.variant!r} is not declared by model card {card.id!r}"
         return True, "model card is available"
 
     def keys_present_check() -> tuple[bool, str]:

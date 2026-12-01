@@ -172,7 +172,7 @@ A request for a trial that is not open gets HTTP 410 with body `{"error": {"mess
 
 Written once, atomically, before anything else starts: write a temporary file in the same folder, `fsync` it, then link it into place without replacing any existing destination. An existing destination, including a dangling symlink, raises `FileExistsError` and is left unchanged. Never rewritten.
 
-Fields: `run_id`, `created_t`, `tool_version`, `tool_commit`, `tool_revision` (optional string or null; the requested git revision of a git install, or null when unknown or for a work-tree install), `harbor_version`, `job` (the parsed job file, except that each arm's `instruction_variants` text is not stored: it is `null`, and only the variants file hash is recorded in `arms`), `job_file_sha256`, `model_card` (embedded), `arms` (list of `label`, `harness`, `commit`, `prompting` (`direct`, `plan-first` or `plan-continue`), `instruction_variants_sha256` (the variants file hash or null), `image_ref`, `image_digest`, `build_method`), `task_set` (`ref`, `tasks`: list of `name`, `digest`), `machine_check_sha256`, `host` (`fingerprint`, `arch`, `cpus`, `memory_mb`, `docker_version`), `proxy` (`host`, `port`), `limits`, `sampler_interval_s` (the host resource sampling interval; currently 10 seconds). New runs record `direct` when an arm omits `prompting`; older run metadata without the field is read as `direct`, and older arms without `instruction_variants_sha256` are read as null.
+Fields: `run_id`, `created_t`, `tool_version`, `tool_commit`, `tool_revision` (optional string or null; the requested git revision of a git install, or null when unknown or for a work-tree install), `harbor_version`, `job` (the parsed job file, except that each arm's `instruction_variants` text is not stored: it is `null`, and only the variants file hash is recorded in `arms`), `job_file_sha256`, `model_card` (embedded), `arms` (list of `label`, `harness`, `commit`, `prompting` (`direct`, `plan-first` or `plan-continue`), `instruction_variants_sha256` (the variants file hash or null), `image_ref`, `image_digest`, `build_method`), `task_set` (`ref`, `tasks`: list of `name`, `digest`), `machine_check_sha256`, `host` (`fingerprint`, `arch`, `cpus`, `memory_mb`, `docker_version`), `proxy` (`host`, `port`), `limits`, `sampler_interval_s` (the host resource sampling interval; currently 10 seconds). New runs record `direct` when an arm omits `prompting`; older run metadata without the field is read as `direct`, and older arms without `instruction_variants_sha256` are read as null. `job.variant` records the job's selected variant or null; older run metadata without it is read as null.
 
 `tool_version` is the installed `harbor-research-runner` package version. `tool_commit` is the 40-hex commit of the checkout containing the package, with `+dirty` appended when tracked files have changes; for a non-work-tree git install it is the 40-hex commit in `direct_url.json`; it is `none` when no commit is available. `tool_revision` is that install's requested git revision, such as `v0.1.0`, and is null when unknown or for a work-tree install. Older run metadata without `tool_revision` remains readable.
 
@@ -263,11 +263,12 @@ arms:
   - {label: oc-variant, harness: opencode, commit: <40 hex>, instruction_variants: reviewed-variants.json}
 proxy: {host: 127.0.0.1, port: 8766, container_host: host.docker.internal}
 limits: {}                                # overrides for section 4.6
+variant: high                             # optional; a variant the model card declares
 ```
 
 For example, `limits: {memory_warn_multiplier: 1.25, memory_kill_multiplier: 1.5}` warns above 1.25× and enforces a hard cap at 1.5× each positive declared task memory limit. The default `1.0`/`1.0` preserves the original enforcement; equal thresholds do not emit a standalone warning.
 
-Unknown keys are an error. Arm labels match `[a-z0-9][a-z0-9.-]*` and are unique. Every arm uses the one `model`.
+Unknown keys are an error. Arm labels match `[a-z0-9][a-z0-9.-]*` and are unique. Every arm uses the one `model`. The optional `variant` names one of the model card's `variants` and is selected for every arm; when it is absent, the card's `default_variant` (possibly null) is selected. A `variant` the card does not declare fails the `model_card` launch check.
 
 An arm with `harness: fake` may carry one opaque `fake` mapping. The fake harness validates its `requests`, `exit_code`, `sleep_s`, `ignore_stop`, `keep_requesting_s`, `detached_heartbeat`, `detached_requesting_s`, `continue_on_error` and `solve` fields; the job parser keeps the mapping opaque. Every other harness rejects `fake`.
 
@@ -418,7 +419,7 @@ class OpenCodeAgent(
 class FakeHarnessAgent(PinnedHarness, BaseInstalledAgent): ...  # harness/fake.py, test fixture
 ```
 
-The rendered config pins sampling to `temperature` 0.6 and `top_p` 0.95. A selected or default variant absent from the supplied map is refused before any config is written. `variants` is the model's declared variant ladder, rendered per era:
+The rendered config pins sampling to `temperature` 0.6 and `top_p` 0.95. The selected variant is the job's `variant`, else the card's `default_variant`; it is passed to the harness as the agent `variant` setting. A selected or default variant absent from the supplied map is refused before any config is written. `variants` is the model's declared variant ladder, rendered per era:
 
 - `legacy-v1.0` (every 1.0.x release): `permission` is an object (`edit`, `bash`, `webfetch`), and `opencode run` has no `--variant`. String-form `permission` and `run --variant` both arrived in 1.1.1. The selected variant, else `default_variant`, is folded into the model's base `options`; no variant map is written and no flag is passed.
 - `modern-v1` (1.1.1 to 1.x): `permission` is the string `allow`; `variants` is a map keyed by variant id; `default_variant` is folded into `options`; a selected variant is passed as `--variant <id>`.

@@ -50,6 +50,7 @@ class Job:
     proxy_port: int
     container_host: str
     limit_overrides: dict
+    variant: str | None = None
 
 
 class JobFileError(ValueError):
@@ -67,6 +68,7 @@ _TOP_LEVEL = {
     "arms",
     "proxy",
     "limits",
+    "variant",
 }
 _LIMITS = {
     "tolerated_errors",
@@ -295,6 +297,7 @@ def load_job(path: Path) -> Job:
             "limits.min_spare_memory_mb is retired; admission uses memory reservation"
         )
     _keys(limits, _LIMITS, "limits")
+    variant = _nonempty_string(data["variant"], "variant") if "variant" in data else None
     return Job(
         path=path.resolve(),
         name=name,
@@ -309,6 +312,7 @@ def load_job(path: Path) -> Job:
         proxy_port=proxy_port,
         container_host=container_host,
         limit_overrides=limits,
+        variant=variant,
     )
 
 
