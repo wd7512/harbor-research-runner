@@ -165,7 +165,9 @@ def test_old_harness_facts_without_global_help_text_load_with_empty_default(tmp_
     [
         ("1.0.19", "legacy-v1.0"),
         ("1.0.19-amd64", "legacy-v1.0"),
-        ("1.0.195", "modern-v1"),
+        ("1.0.195", "legacy-v1.0"),
+        ("1.0.223", "legacy-v1.0"),
+        ("1.1.1", "modern-v1"),
         ("1.14.51", "modern-v1"),
         ("1.14.51-amd64", "modern-v1"),
         ("1.18.25-amd64", "modern-v1"),
@@ -176,7 +178,9 @@ def test_old_harness_facts_without_global_help_text_load_with_empty_default(tmp_
     ids=[
         "legacy",
         "legacy-with-arch",
-        "legacy-looking-modern",
+        "legacy-three-digit-patch",
+        "legacy-last-1.0",
+        "modern-first-with-variant-flag",
         "modern",
         "modern-with-arch",
         "modern-with-arch-118",
@@ -311,6 +315,15 @@ def test_v1_passes_variant_flag_through_untouched() -> None:
     assert "--model=ahe/mimo-v2.5 " in command
     assert "#high" not in command
     assert "--variant high " in command
+
+
+def test_legacy_never_passes_variant_flag() -> None:
+    facts = HarnessFacts(version="1.0.223", help_text=_HELP_1X, era="legacy-v1.0")
+
+    command = run_command(facts, _MODEL, _INSTRUCTION, "high")
+
+    assert "--variant" not in command
+    assert "#high" not in command
 
 
 def test_v1_quotes_hostile_variant() -> None:
@@ -458,6 +471,41 @@ def test_v1_config_emits_variant_map_and_folds_default() -> None:
     assert entry["options"]["temperature"] == 0.6
     assert entry["options"]["top_p"] == 0.95
     assert entry["options"]["reasoningEffort"] == "high"
+
+
+def test_legacy_config_folds_selected_variant_and_writes_no_variant_map() -> None:
+    facts = HarnessFacts(version="1.0.223", help_text=_HELP_1X, era="legacy-v1.0")
+    selected, default = list(_VARIANTS_A)[:2]
+
+    config = json.loads(
+        config_files(
+            facts,
+            _MODEL,
+            _PROXY_BASE_URL,
+            selected,
+            variants=_VARIANTS_A,
+            default_variant=default,
+        )[_CONFIG_PATH]
+    )
+    entry = config["provider"]["ahe"]["models"][_MODEL_ID]
+
+    assert "variants" not in entry
+    assert entry["options"] == {"temperature": 0.6, "top_p": 0.95, **_VARIANTS_A[selected]}
+
+
+def test_legacy_config_without_selection_folds_the_default() -> None:
+    facts = HarnessFacts(version="1.0.223", help_text=_HELP_1X, era="legacy-v1.0")
+    default = list(_VARIANTS_A)[-1]
+
+    config = json.loads(
+        config_files(
+            facts, _MODEL, _PROXY_BASE_URL, None, variants=_VARIANTS_A, default_variant=default
+        )[_CONFIG_PATH]
+    )
+    entry = config["provider"]["ahe"]["models"][_MODEL_ID]
+
+    assert "variants" not in entry
+    assert entry["options"] == {"temperature": 0.6, "top_p": 0.95, **_VARIANTS_A[default]}
 
 
 def test_v2_config_emits_variant_array_and_folds_default() -> None:

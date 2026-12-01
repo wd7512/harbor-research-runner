@@ -24,7 +24,11 @@ def test_rootless_runc_wrapper_sets_umask_and_is_used_by_engine(tmp_path: Path) 
         '#!/bin/bash\ncommand -v runc >"$ENGINE_RUNC_PATH"\nexec sleep 30\n',
         encoding="utf-8",
     )
-    (fake_bin / "docker").write_text('#!/bin/sh\n[ "$1" = info ]\n', encoding="utf-8")
+    # The engine counts as ready only after the fake daemon has recorded its runc, so the
+    # engine is never stopped before that write, however loaded the host is.
+    (fake_bin / "docker").write_text(
+        '#!/bin/sh\n[ "$1" = info ] && [ -s "$ENGINE_RUNC_PATH" ]\n', encoding="utf-8"
+    )
     (fake_bin / "dockerd-rootless.sh").chmod(0o755)
     (fake_bin / "docker").chmod(0o755)
     script = (
@@ -51,7 +55,7 @@ def test_rootless_runc_wrapper_sets_umask_and_is_used_by_engine(tmp_path: Path) 
     )
 
     result = subprocess.run(
-        ["bash", "-c", script], text=True, capture_output=True, env=env, timeout=4, check=False
+        ["bash", "-c", script], text=True, capture_output=True, env=env, timeout=30, check=False
     )
 
     assert result.returncode == 0, result.stderr

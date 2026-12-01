@@ -345,11 +345,13 @@ def test_run_folder_finish_clears_write_bits_from_nested_directories(tmp_path: P
     (deepest / "reward.txt").write_text("1", encoding="utf-8")
     directories = (run_dir, run_dir / "harbor-job", run_dir / "harbor-job" / "trial-a", deepest)
     expected_modes = {path: stat.S_IMODE(path.stat().st_mode) & ~0o222 for path in directories}
+    # Relative to the created mode, so the test holds under any umask (Slurm jobs use 077).
+    expected_file_mode = stat.S_IMODE((deepest / "reward.txt").stat().st_mode) & ~0o222
 
     make_read_only(run_dir)
 
     assert {path: stat.S_IMODE(path.stat().st_mode) for path in directories} == expected_modes
-    assert stat.S_IMODE((deepest / "reward.txt").stat().st_mode) == 0o444
+    assert stat.S_IMODE((deepest / "reward.txt").stat().st_mode) == expected_file_mode
 
 
 def _chmod_refused_for(monkeypatch: pytest.MonkeyPatch, refused: Path) -> None:
@@ -656,6 +658,7 @@ def _launch_with_machine_check(
     *,
     stop_launching_at: str | None = None,
     default_variant: str | None = None,
+    job_variant: str | None = None,
     key_env: list[str] | None = None,
     harness: str = "fake",
 ) -> tuple[RunOutcome, list[str | bool]]:
@@ -670,7 +673,7 @@ def _launch_with_machine_check(
         f"machine_check: machine-check.json\n"
         f"arms: [{{label: arm, harness: {harness}, commit: {commit}{fake_settings}}}]\n"
         "proxy: {host: 127.0.0.1, port: 8766, container_host: host.docker.internal}\n"
-        "limits: {}\n",
+        "limits: {}\n" + (f"variant: {job_variant}\n" if job_variant else ""),
         encoding="utf-8",
     )
     (tmp_path / "provider").mkdir()
@@ -684,7 +687,11 @@ def _launch_with_machine_check(
                 "key_env": key_env or [],
                 "tokens_per_minute": None,
                 "pricing": {"input": 0, "output": 0, "cached_read": 0},
-                "variants": {"quick": {"temperature": 0.1}} if default_variant else {},
+                "variants": (
+                    {"quick": {"temperature": 0.1}, "deep": {"temperature": 0.2}}
+                    if default_variant or job_variant
+                    else {}
+                ),
                 "withdrawn": False,
                 "reason": None,
                 **({"default_variant": default_variant} if default_variant else {}),
@@ -861,6 +868,38 @@ def test_run_job_places_the_model_card_default_variant_in_agent_settings(
     assert canary_config["agents"][0]["kwargs"]["variant"] == "quick"
 
 
+def test_run_job_places_the_job_variant_in_agent_settings_over_the_card_default(
+    tmp_path: Path,
+) -> None:
+    machine_check = _machine_check_including(
+        [{"name": "task-a", "digest": "sha256:task", "memory_mb": 512}], ["task-a"]
+    )
+
+    result, _started = _launch_with_machine_check(
+        tmp_path, machine_check, default_variant="quick", job_variant="deep", harness="opencode"
+    )
+
+    assert result.run_dir is not None
+    canary_config = yaml.safe_load(
+        (result.run_dir / "canary-job-config.yaml").read_text(encoding="utf-8")
+    )
+    assert canary_config["agents"][0]["kwargs"]["variant"] == "deep"
+
+
+def test_run_metadata_records_the_job_variant(tmp_path: Path) -> None:
+    machine_check = _machine_check_including(
+        [{"name": "task-a", "digest": "sha256:task", "memory_mb": 512}], ["task-a"]
+    )
+
+    result, _started = _launch_with_machine_check(
+        tmp_path, machine_check, job_variant="deep", harness="opencode"
+    )
+
+    assert result.run_dir is not None
+    row = json.loads((result.run_dir / "run-metadata.json").read_text(encoding="utf-8"))
+    assert row["job"]["variant"] == "deep"
+
+
 def test_run_job_uses_manifest_and_host_architecture_for_launch_checks(tmp_path: Path) -> None:
     machine_check = _machine_check_including(
         [{"name": "task-a", "digest": "sha256:task", "memory_mb": 512}], ["task-a"]
@@ -919,7 +958,11 @@ def test_run_job_records_the_unset_key_variable_launch_check(tmp_path: Path) -> 
 
 
 def _finished_session(
-    tmp_path: Path, *, repetitions: int = 1, finished: bool = True
+    tmp_path: Path,
+    *,
+    repetitions: int = 1,
+    finished: bool = True,
+    variants: dict[str, str] | None = None,
 ) -> tuple[Path, Path, MachineCheck]:
     job_path = tmp_path / "job.yaml"
     job_path.write_text("job", encoding="utf-8")
@@ -936,7 +979,15 @@ def _finished_session(
         task_order="as_listed",
         tasks=TaskSource("dataset", "bench/tasks", None, None, None, (), ()),
         machine_check=machine_path,
-        arms=(Arm("arm-a", "fake", "a" * 40),),
+        arms=(
+            Arm(
+                "arm-a",
+                "fake",
+                "a" * 40,
+                instruction_variants=variants,
+                instruction_variants_sha256="b" * 64 if variants else None,
+            ),
+        ),
         proxy_host="127.0.0.1",
         proxy_port=8766,
         container_host="host.docker.internal",
@@ -1871,3 +1922,28 @@ def test_resume_refuses_a_run_that_predates_host_profile_recording(tmp_path: Pat
     log = (run_dir / "runner.log").read_text(encoding="utf-8")
     assert "predates host profile recording" in log
     assert "resume failed" not in log
+
+
+def test_run_metadata_omits_instruction_variant_text_but_keeps_its_hash(tmp_path: Path) -> None:
+    replacement = "replacement instruction text that must not be recorded"
+    run_dir, _manifest, _check = _finished_session(tmp_path, variants={"c" * 64: replacement})
+
+    raw = (run_dir / "run-metadata.json").read_text(encoding="utf-8")
+    row = json.loads(raw)
+
+    assert replacement not in raw
+    assert row["job"]["arms"][0]["instruction_variants"] is None
+    assert row["job"]["arms"][0]["instruction_variants_sha256"] == "b" * 64
+
+
+def test_run_session_loads_from_metadata_without_instruction_variant_text(
+    tmp_path: Path,
+) -> None:
+    run_dir, _manifest, _check = _finished_session(
+        tmp_path, variants={"c" * 64: "replacement instruction text"}
+    )
+
+    session = RunSession.load(run_dir, {})
+
+    assert session.job.arms[0].instruction_variants is None
+    assert session.job.arms[0].instruction_variants_sha256 == "b" * 64

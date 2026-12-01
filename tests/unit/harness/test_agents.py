@@ -531,6 +531,27 @@ def test_run_command_uses_the_declared_default_when_variant_is_null(make_agent) 
     assert "--variant high " in agent.run_command(_facts(), _MODEL, "do the thing")
 
 
+def test_legacy_arm_applies_the_selected_variant_through_config_not_a_flag(make_agent) -> None:
+    # OpenCode 1.0.x has no `run --variant`: the job's variant must still reach the model.
+    agent = make_agent(variant="low")
+    facts = HarnessFacts(
+        version="1.0.223",
+        help_text=_HELP_GLOBAL + _HELP_RUN,
+        era="legacy-v1.0",
+        global_help_text=_HELP_GLOBAL,
+    )
+
+    payload = json.loads(
+        agent.config_files(facts, _MODEL, _PROXY_URL)["~/.config/opencode/opencode.json"]
+    )
+    entry = payload["provider"]["ahe"]["models"]["mimo-v2.5"]
+    command = agent.run_command(facts, _MODEL, "do the thing")
+
+    assert entry["options"]["reasoningEffort"] == "low"
+    assert "variants" not in entry
+    assert "--variant" not in command
+
+
 def test_run_command_uses_the_run_scoped_model_flag_for_v2(make_agent) -> None:
     agent = make_agent(card={**_CARD, "default_variant": None})
     facts = HarnessFacts(version="2.0.32", help_text=_HELP_RUN, era="v2")

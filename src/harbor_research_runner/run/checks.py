@@ -4,7 +4,7 @@ import ipaddress
 import os
 import socket
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -211,7 +211,9 @@ def run_checks(
     deps: CheckDeps,
     *,
     run_dir: Path | None = None,
+    frozen_tasks: Sequence[str] | None = None,
 ) -> list[CheckResult]:
+    """Launch checks; on resume, `frozen_tasks` is the task set recorded at launch."""
     try:
         machine_check = deps.read_machine_check(job.machine_check)
         machine_check_error = ""
@@ -222,6 +224,8 @@ def run_checks(
     def model_card_check() -> tuple[bool, str]:
         if card.withdrawn:
             return False, card.reason or "model card is withdrawn"
+        if job.variant is not None and job.variant not in card.variants:
+            return False, f"job variant {job.variant!r} is not declared by model card {card.id!r}"
         return True, "model card is available"
 
     def keys_present_check() -> tuple[bool, str]:
@@ -393,6 +397,43 @@ def run_checks(
             return False, f"host headroom is below the required reserve; {detail}"
         return True, f"host headroom meets the required reserve; {detail}"
 
+    def host_ports_evidence_check() -> tuple[bool, str]:
+        if deps.host_profile().get("container_network") != "host" or job.concurrency == 1:
+            return True, "no shared-port evidence needed"
+        if machine_check is None:
+            return False, "machine check is unavailable"
+        recorded = {task.get("name"): task for task in machine_check.tasks}
+        unprobed: list[str] = []
+        listening: list[str] = []
+        names = (
+            list(frozen_tasks) if frozen_tasks is not None else resolve_tasks(job, machine_check)
+        )
+        for name in names:
+            ports = recorded.get(name, {}).get("listen_ports")
+            if not isinstance(ports, list):
+                unprobed.append(name)
+            elif ports:
+                listening.append(f"{name} ({', '.join(map(str, ports))})")
+        problems: list[str] = []
+        if listening:
+            problems.append(
+                "task(s) listen on ports in the shared host network namespace: "
+                + "; ".join(listening)
+                + "; run them at concurrency: 1"
+            )
+        if unprobed:
+            problems.append(
+                "the machine check has no listening-port evidence for "
+                + ", ".join(unprobed)
+                + "; rerun `hrr check-machine`"
+            )
+        if problems:
+            return False, "; ".join(problems)
+        return True, (
+            f"the machine check saw no task listen on a port; concurrency {job.concurrency} "
+            "on host networking"
+        )
+
     return [
         _evaluate("children_resolve", deps.children_resolve),
         _evaluate("model_card", model_card_check),
@@ -424,6 +465,7 @@ def run_checks(
             "host_network_concurrency",
             lambda: host_network_concurrency_check(job, deps),
         ),
+        _evaluate("host_ports_evidence", host_ports_evidence_check),
     ]
 
 
