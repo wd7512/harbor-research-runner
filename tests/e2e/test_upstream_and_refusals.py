@@ -144,6 +144,36 @@ def test_quota_error_halts_e2e_run(e2e_run) -> None:
     assert sum(row.get("type") == "open" for row in e2e_run.ledger) == 2
 
 
+@pytest.mark.parametrize(
+    "e2e_run",
+    [{"upstream_script": ["ok", "quota"]}],
+    indirect=True,
+)
+def test_quota_halted_trial_is_never_valid_and_resume_completes_the_slot(e2e_run) -> None:
+    halted = e2e_run.run()
+    assert halted.returncode == 2, halted.stdout
+    quota_trials = {
+        row["trial"]
+        for row in e2e_run.ledger
+        if row.get("type") == "request_end" and row.get("upstream_status") == "quota_exhausted"
+    }
+    assert len(quota_trials) == 1
+
+    e2e_run.upstream.script[:] = ["ok"]
+    resumed = e2e_run.resume()
+
+    assert resumed.returncode == 0, resumed.stdout
+    main_trials = {path.name for path in _main_trial_dirs(e2e_run.run_dir)}
+    verdicts = [row for row in e2e_run.events if row.get("type") == "trial_verdict"]
+    assert quota_trials <= main_trials
+    assert not any(row["valid"] for row in verdicts if row["trial"] in quota_trials)
+    assert any(
+        row["valid"]
+        for row in verdicts
+        if row["trial"] in main_trials and row["trial"] not in quota_trials
+    )
+
+
 def test_dead_proxy_halts_run(e2e_run) -> None:
     e2e_run.upstream.script[:] = ["ok", RawResponse(chunks=[], hold_open=True)]
     e2e_run.start()
