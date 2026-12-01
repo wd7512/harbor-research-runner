@@ -22,6 +22,7 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 - Remove the unreleased opencodego/hungerg-free and opencodego/hy4-flash-free model cards.
 - Set the package version to 0.1.6.
 - Two tests no longer depend on the host: the run-folder read-only test holds under any umask, and the rootless runc wrapper test waits for the fake daemon instead of racing it on a loaded node.
+- Integration tests choose proxy ports from a block reserved for each test worker instead of the kernel's ephemeral range, so a port cannot be taken between reservation and bind when many workers run at once.
 
 
 ## 0.1.5 (2026-11-24)
