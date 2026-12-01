@@ -418,7 +418,11 @@ class OpenCodeAgent(
 class FakeHarnessAgent(PinnedHarness, BaseInstalledAgent): ...  # harness/fake.py, test fixture
 ```
 
-The rendered config pins sampling to `temperature` 0.6 and `top_p` 0.95. `variants` is the model's declared variant ladder: 1.x emits it as a map keyed by variant id, 2.x as a list of `{id, settings}`; the `default_variant` settings are folded into the model's base `options` or `settings`. A selected or default variant absent from the supplied map is refused before any config is written. The `legacy-v1.0` era is every 1.0.x release: they need the object-form `permission` and have no `run --variant` (both arrive in 1.1.1), so for them the selected variant, else the default, is folded into `options`, no variant map is written, and no flag is passed.
+The rendered config pins sampling to `temperature` 0.6 and `top_p` 0.95. A selected or default variant absent from the supplied map is refused before any config is written. `variants` is the model's declared variant ladder, rendered per era:
+
+- `legacy-v1.0` (every 1.0.x release): `permission` is an object (`edit`, `bash`, `webfetch`), and `opencode run` has no `--variant`. String-form `permission` and `run --variant` both arrived in 1.1.1. The selected variant, else `default_variant`, is folded into the model's base `options`; no variant map is written and no flag is passed.
+- `modern-v1` (1.1.1 to 1.x): `permission` is the string `allow`; `variants` is a map keyed by variant id; `default_variant` is folded into `options`; a selected variant is passed as `--variant <id>`.
+- `v2` (2.x): `variants` is a list of `{id, settings}`; `default_variant` is folded into `settings`; a selected variant is passed as `--model=<provider/model>#<id>`.
 
 For `prompting: plan-continue`, OpenCode runs the plan stage, then the build agent continues that session with `--session <id> --agent build` and the fixed message `Go`.
 
