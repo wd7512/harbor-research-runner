@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from harbor_research_runner.docker_host import cleanup
+from harbor_research_runner.docker_host.listen_probe import ListenProbe
 from harbor_research_runner.harbor_adapter import job_folder
 from harbor_research_runner.harbor_adapter.commands import (
     apply_host_policy,
@@ -40,6 +41,7 @@ class MachineCheckDeps:
     host_arch: Callable[[], str] = host_arch
     image_arch: Callable[[str], str] = local_image_arch
     cleanup_projects: Callable[[set[str]], object] = cleanup.clean_projects
+    listen_probe: Callable[[], ListenProbe] = ListenProbe
 
 
 def verifier_multiplier(tasks: list[dict]) -> float:
@@ -118,6 +120,13 @@ def task_memories(
     return memories
 
 
+def _listen_ports(
+    listeners: Mapping[str, frozenset[int] | None], trial_dir: Path
+) -> list[int] | None:
+    ports = listeners.get(cleanup.compose_project_name(trial_dir.name))
+    return sorted(ports) if ports is not None else None
+
+
 def run_machine_check(
     job: Job, out: Path, with_do_nothing: bool, runs_dir: Path, deps: MachineCheckDeps
 ) -> MachineCheck:
@@ -169,8 +178,11 @@ def _run_machine_check_in_directory(
     )
     write_job_config(check_dir / oracle_config_name, oracle_config)
     command = machine_check_command(check_dir, oracle_name, oracle_config_name)
-    if deps.run_harbor(command, check_dir) != 0:
+    with deps.listen_probe() as probe:
+        oracle_exit = deps.run_harbor(command, check_dir)
+    if oracle_exit != 0:
         raise RuntimeError("Harbor oracle machine-check job failed")
+    listeners = probe.listeners()
 
     oracle_dir = check_dir / oracle_name
     oracle_trials = {}
@@ -235,6 +247,7 @@ def _run_machine_check_in_directory(
             "memory_mb": memories[name],
             "agent_budget_s": agent_budgets[name],
             "verifier_budget_s": verifier_budgets[name],
+            "listen_ports": _listen_ports(listeners, oracle_trial_dirs[name]),
         }
         if (
             agent_start is not None

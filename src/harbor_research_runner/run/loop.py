@@ -565,6 +565,7 @@ def resume_run(
             environment,
             deps.checks,
             run_dir=run_dir,
+            frozen_tasks=[row["name"] for row in session.metadata.task_set["tasks"]],
         )
         failed = [f"{result.name}: {result.detail}" for result in checks if not result.ok]
         if failed:
