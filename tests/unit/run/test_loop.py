@@ -656,6 +656,7 @@ def _launch_with_machine_check(
     *,
     stop_launching_at: str | None = None,
     default_variant: str | None = None,
+    job_variant: str | None = None,
     key_env: list[str] | None = None,
     harness: str = "fake",
 ) -> tuple[RunOutcome, list[str | bool]]:
@@ -670,7 +671,7 @@ def _launch_with_machine_check(
         f"machine_check: machine-check.json\n"
         f"arms: [{{label: arm, harness: {harness}, commit: {commit}{fake_settings}}}]\n"
         "proxy: {host: 127.0.0.1, port: 8766, container_host: host.docker.internal}\n"
-        "limits: {}\n",
+        "limits: {}\n" + (f"variant: {job_variant}\n" if job_variant else ""),
         encoding="utf-8",
     )
     (tmp_path / "provider").mkdir()
@@ -684,7 +685,11 @@ def _launch_with_machine_check(
                 "key_env": key_env or [],
                 "tokens_per_minute": None,
                 "pricing": {"input": 0, "output": 0, "cached_read": 0},
-                "variants": {"quick": {"temperature": 0.1}} if default_variant else {},
+                "variants": (
+                    {"quick": {"temperature": 0.1}, "deep": {"temperature": 0.2}}
+                    if default_variant or job_variant
+                    else {}
+                ),
                 "withdrawn": False,
                 "reason": None,
                 **({"default_variant": default_variant} if default_variant else {}),
@@ -859,6 +864,38 @@ def test_run_job_places_the_model_card_default_variant_in_agent_settings(
         (result.run_dir / "canary-job-config.yaml").read_text(encoding="utf-8")
     )
     assert canary_config["agents"][0]["kwargs"]["variant"] == "quick"
+
+
+def test_run_job_places_the_job_variant_in_agent_settings_over_the_card_default(
+    tmp_path: Path,
+) -> None:
+    machine_check = _machine_check_including(
+        [{"name": "task-a", "digest": "sha256:task", "memory_mb": 512}], ["task-a"]
+    )
+
+    result, _started = _launch_with_machine_check(
+        tmp_path, machine_check, default_variant="quick", job_variant="deep", harness="opencode"
+    )
+
+    assert result.run_dir is not None
+    canary_config = yaml.safe_load(
+        (result.run_dir / "canary-job-config.yaml").read_text(encoding="utf-8")
+    )
+    assert canary_config["agents"][0]["kwargs"]["variant"] == "deep"
+
+
+def test_run_metadata_records_the_job_variant(tmp_path: Path) -> None:
+    machine_check = _machine_check_including(
+        [{"name": "task-a", "digest": "sha256:task", "memory_mb": 512}], ["task-a"]
+    )
+
+    result, _started = _launch_with_machine_check(
+        tmp_path, machine_check, job_variant="deep", harness="opencode"
+    )
+
+    assert result.run_dir is not None
+    row = json.loads((result.run_dir / "run-metadata.json").read_text(encoding="utf-8"))
+    assert row["job"]["variant"] == "deep"
 
 
 def test_run_job_uses_manifest_and_host_architecture_for_launch_checks(tmp_path: Path) -> None:

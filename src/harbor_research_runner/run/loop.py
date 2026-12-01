@@ -802,7 +802,7 @@ def _agent_configs(job: Job, card: ModelCard, manifest_path: Path) -> list[tuple
             str(manifest_path),
             job.container_host,
             job.proxy_port,
-            card.default_variant,
+            job.variant if job.variant is not None else card.default_variant,
             model_card=asdict(card),
             prompting=arm.prompting,
             instruction_variants=arm.instruction_variants,

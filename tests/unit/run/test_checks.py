@@ -54,6 +54,7 @@ def _job(
     concurrency: int = 2,
     harness: str = "fake",
     commit: str = _COMMIT,
+    variant: str | None = None,
 ) -> Job:
     return Job(
         path=Path("job.yaml"),
@@ -69,10 +70,11 @@ def _job(
         proxy_port=8766,
         container_host="host.docker.internal",
         limit_overrides={},
+        variant=variant,
     )
 
 
-def _card(*, api: str = "chat", withdrawn: bool = False) -> ModelCard:
+def _card(*, api: str = "chat", withdrawn: bool = False, variants: dict | None = None) -> ModelCard:
     return ModelCard(
         id="provider/model",
         upstream_model="upstream-model",
@@ -81,7 +83,7 @@ def _card(*, api: str = "chat", withdrawn: bool = False) -> ModelCard:
         key_env=["MODEL_KEY"],
         tokens_per_minute=None,
         pricing={"input": 0, "output": 0, "cached_read": 0},
-        variants={},
+        variants=variants or {},
         withdrawn=withdrawn,
         reason="withdrawn for testing" if withdrawn else None,
     )
@@ -213,6 +215,33 @@ def test_model_card_check_fails_when_withdrawn(tmp_path: Path) -> None:
 
 def test_model_card_check_passes_for_available_card(tmp_path: Path) -> None:
     result = _by_name(_run(tmp_path), "model_card")
+
+    assert result.ok
+
+
+def test_model_card_check_fails_when_the_job_variant_is_not_declared(tmp_path: Path) -> None:
+    result = _by_name(
+        _run(
+            tmp_path,
+            job=_job(variant="high"),
+            card=_card(variants={"low": {"reasoningEffort": "low"}}),
+        ),
+        "model_card",
+    )
+
+    assert not result.ok
+    assert "'high'" in result.detail
+
+
+def test_model_card_check_passes_when_the_job_variant_is_declared(tmp_path: Path) -> None:
+    result = _by_name(
+        _run(
+            tmp_path,
+            job=_job(variant="high"),
+            card=_card(variants={"high": {"reasoningEffort": "high"}}),
+        ),
+        "model_card",
+    )
 
     assert result.ok
 
