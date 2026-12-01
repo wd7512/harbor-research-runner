@@ -158,19 +158,36 @@ def test_quota_halted_trial_is_never_valid_and_resume_completes_the_slot(e2e_run
         if row.get("type") == "request_end" and row.get("upstream_status") == "quota_exhausted"
     }
     assert len(quota_trials) == 1
+    (quota_trial,) = quota_trials
+    halted_verdicts = [
+        row
+        for row in e2e_run.events
+        if row.get("type") == "trial_verdict" and row.get("trial") == quota_trial
+    ]
+    assert len(halted_verdicts) == 1, "the quota-hit trial must be judged at the halt"
+    assert halted_verdicts[0]["valid"] is False
+    task, arm = halted_verdicts[0]["task"], halted_verdicts[0]["arm"]
 
     e2e_run.upstream.script[:] = ["ok"]
     resumed = e2e_run.resume()
 
     assert resumed.returncode == 0, resumed.stdout
-    main_trials = {path.name for path in _main_trial_dirs(e2e_run.run_dir)}
-    verdicts = [row for row in e2e_run.events if row.get("type") == "trial_verdict"]
-    assert quota_trials <= main_trials
-    assert not any(row["valid"] for row in verdicts if row["trial"] in quota_trials)
+    assert (e2e_run.run_dir / "set-aside-trials" / quota_trial).is_dir()
     assert any(
-        row["valid"]
-        for row in verdicts
-        if row["trial"] in main_trials and row["trial"] not in quota_trials
+        row.get("type") == "set_aside" and row.get("trial") == quota_trial
+        for row in e2e_run.events
+    )
+    replacements = {
+        path.name for path in (e2e_run.run_dir / "harbor-job").iterdir() if path.is_dir()
+    }
+    assert quota_trial not in replacements
+    assert any(
+        row.get("type") == "trial_verdict"
+        and row["trial"] in replacements
+        and row["task"] == task
+        and row["arm"] == arm
+        and row["valid"] is True
+        for row in e2e_run.events
     )
 
 
