@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import resource
 import signal
-import socket
 import subprocess
 import sys
 import time
@@ -16,6 +15,7 @@ import pytest
 from harbor_research_runner.records.limits import Limits
 from harbor_research_runner.records.proxy_control import ProxyConfig, write
 from tests.support.fake_upstream import FakeUpstream
+from tests.support.ports import free_port
 
 
 @dataclass
@@ -91,9 +91,7 @@ def proxy(tmp_path: Path, request: pytest.FixtureRequest):
     options = getattr(request, "param", {})
     upstream = FakeUpstream(options.get("script", ["ok"]))
     upstream_url = upstream.start()
-    with socket.socket() as reserve:
-        reserve.bind(("127.0.0.1", 0))
-        port = reserve.getsockname()[1]
+    port = free_port()
     ledger_path = tmp_path / "proxy-ledger.jsonl"
     config_path = tmp_path / "proxy-config.json"
     limits = Limits.from_dict({}, repetitions=1, verifier_timeout_multiplier=1.0)
