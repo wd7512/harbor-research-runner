@@ -4,6 +4,25 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 
 <!-- towncrier release notes start -->
 
+## 0.1.6 (2026-12-01)
+
+### Added
+
+- Job files accept an optional top-level `variant` that selects one of the model card's declared variants for every arm, is checked by the `model_card` launch check and is recorded in `run-metadata.json`. ([#258](https://github.com/wd7512/harbor-research-runner/issues/258))
+- The machine check records each task's listening TCP ports (`listen_ports`), probed in its oracle containers. On a host-network engine, a job above concurrency 1 is refused unless every task it runs has `listen_ports: []`. ([#261](https://github.com/wd7512/harbor-research-runner/issues/261))
+
+### Fixed
+
+- Stop writing each arm's `instruction_variants` replacement text into `run-metadata.json`; only the variants file hash is recorded, so plan text containing benchmark fixture credentials no longer makes the evidence secret scan exit 4. ([#256](https://github.com/wd7512/harbor-research-runner/issues/256))
+- OpenCode 1.0.100 and later 1.0.x releases are classified `legacy-v1.0`: they need the object-form `permission` and lack `run --variant`. For `legacy-v1.0` the selected variant is folded into the model options instead of passed as a flag. ([#260](https://github.com/wd7512/harbor-research-runner/issues/260))
+
+### Internal
+
+- Regression tests pin that an upstream quota error is excluded from final scoring: a trial whose last request was refused for quota is invalid, and a quota-halted run resumes to a valid replacement trial for the same task and arm. ([#259](https://github.com/wd7512/harbor-research-runner/issues/259))
+- Remove the unreleased opencodego/hungerg-free and opencodego/hy4-flash-free model cards.
+- Two tests no longer depend on the host: the run-folder read-only test holds under any umask, and the rootless runc wrapper test waits for the fake daemon instead of racing it on a loaded node.
+
+
 ## 0.1.5 (2026-11-24)
 
 ### Added
