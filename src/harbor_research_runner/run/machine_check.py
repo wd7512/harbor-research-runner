@@ -120,7 +120,9 @@ def task_memories(
     return memories
 
 
-def _listen_ports(listeners: Mapping[str, frozenset[int]], trial_dir: Path) -> list[int] | None:
+def _listen_ports(
+    listeners: Mapping[str, frozenset[int] | None], trial_dir: Path
+) -> list[int] | None:
     ports = listeners.get(cleanup.compose_project_name(trial_dir.name))
     return sorted(ports) if ports is not None else None
 

@@ -185,6 +185,7 @@ def _run(
     run_dir: Path | None = None,
     keep_lock: bool = False,
     arch: str = "amd64",
+    frozen_tasks: list[str] | None = None,
 ) -> list[CheckResult]:
     selected_deps = deps or _deps(tmp_path)
     results = run_checks(
@@ -196,6 +197,7 @@ def _run(
         {"MODEL_KEY": "configured"} if environment is None else environment,
         selected_deps,
         run_dir=run_dir,
+        frozen_tasks=frozen_tasks,
     )
     if selected_deps.host_lock.held and not keep_lock:
         selected_deps.host_lock.release()
@@ -543,6 +545,28 @@ def test_host_ports_evidence_ignores_excluded_tasks(tmp_path: Path) -> None:
     result = _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
 
     assert result.ok
+
+
+def test_host_ports_evidence_on_resume_covers_the_frozen_task_set(tmp_path: Path) -> None:
+    # A refreshed machine check dropped task-b, but the resumed run still has it pending.
+    tasks = [{"name": "task-a", "memory_mb": 512, "listen_ports": []}]
+    deps = _deps(
+        tmp_path,
+        profile={**_HOST_PROFILE, "container_network": "host"},
+        read_machine_check=lambda _path: _machine_check(tasks=tasks, included=["task-a"]),
+    )
+    job = _job(concurrency=4)
+    job = replace(job, tasks=replace(job.tasks, host_ports="none"))
+
+    fresh = _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
+    resumed = _by_name(
+        _run(tmp_path, job=job, deps=deps, frozen_tasks=["task-a", "task-b"]),
+        "host_ports_evidence",
+    )
+
+    assert fresh.ok
+    assert not resumed.ok
+    assert "no listening-port evidence for task-b" in resumed.detail
 
 
 @pytest.mark.parametrize("network", ["host", "bridge"])

@@ -4,7 +4,7 @@ import ipaddress
 import os
 import socket
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -211,7 +211,9 @@ def run_checks(
     deps: CheckDeps,
     *,
     run_dir: Path | None = None,
+    frozen_tasks: Sequence[str] | None = None,
 ) -> list[CheckResult]:
+    """Launch checks; on resume, `frozen_tasks` is the task set recorded at launch."""
     try:
         machine_check = deps.read_machine_check(job.machine_check)
         machine_check_error = ""
@@ -403,7 +405,10 @@ def run_checks(
         recorded = {task.get("name"): task for task in machine_check.tasks}
         unprobed: list[str] = []
         listening: list[str] = []
-        for name in resolve_tasks(job, machine_check):
+        names = (
+            list(frozen_tasks) if frozen_tasks is not None else resolve_tasks(job, machine_check)
+        )
+        for name in names:
             ports = recorded.get(name, {}).get("listen_ports")
             if not isinstance(ports, list):
                 unprobed.append(name)
