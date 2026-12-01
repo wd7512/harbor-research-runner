@@ -395,6 +395,40 @@ def run_checks(
             return False, f"host headroom is below the required reserve; {detail}"
         return True, f"host headroom meets the required reserve; {detail}"
 
+    def host_ports_evidence_check() -> tuple[bool, str]:
+        if deps.host_profile().get("container_network") != "host" or job.concurrency == 1:
+            return True, "no shared-port evidence needed"
+        if machine_check is None:
+            return False, "machine check is unavailable"
+        recorded = {task.get("name"): task for task in machine_check.tasks}
+        unprobed: list[str] = []
+        listening: list[str] = []
+        for name in resolve_tasks(job, machine_check):
+            ports = recorded.get(name, {}).get("listen_ports")
+            if not isinstance(ports, list):
+                unprobed.append(name)
+            elif ports:
+                listening.append(f"{name} ({', '.join(map(str, ports))})")
+        problems: list[str] = []
+        if listening:
+            problems.append(
+                "task(s) listen on ports in the shared host network namespace: "
+                + "; ".join(listening)
+                + "; run them at concurrency: 1"
+            )
+        if unprobed:
+            problems.append(
+                "the machine check has no listening-port evidence for "
+                + ", ".join(unprobed)
+                + "; rerun `hrr check-machine`"
+            )
+        if problems:
+            return False, "; ".join(problems)
+        return True, (
+            f"the machine check saw no task listen on a port; concurrency {job.concurrency} "
+            "on host networking"
+        )
+
     return [
         _evaluate("children_resolve", deps.children_resolve),
         _evaluate("model_card", model_card_check),
@@ -426,6 +460,7 @@ def run_checks(
             "host_network_concurrency",
             lambda: host_network_concurrency_check(job, deps),
         ),
+        _evaluate("host_ports_evidence", host_ports_evidence_check),
     ]
 
 

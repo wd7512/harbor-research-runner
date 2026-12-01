@@ -76,3 +76,5 @@ def test_check_machine_includes_the_bundled_say_hello_task(tmp_path: Path) -> No
     assert result.returncode == 0, result.stdout + result.stderr
     check = json.loads(output.read_text(encoding="utf-8"))
     assert check["included"] == ["say-hello"]
+    # The real Docker listen probe reached the oracle container and saw no listener.
+    assert [task["listen_ports"] for task in check["tasks"]] == [[]]

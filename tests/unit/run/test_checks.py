@@ -476,6 +476,89 @@ def test_host_network_concurrency_check_is_in_both_launch_check_lists(
     assert "host_network_concurrency" in machine_names
 
 
+def _host_ports_evidence(tmp_path: Path, tasks: list[dict], concurrency: int = 4) -> CheckResult:
+    deps = _deps(
+        tmp_path,
+        profile={**_HOST_PROFILE, "container_network": "host"},
+        read_machine_check=lambda _path: _machine_check(tasks=tasks),
+    )
+    job = _job(concurrency=concurrency)
+    job = replace(job, tasks=replace(job.tasks, host_ports="none"))
+    return _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
+
+
+def test_host_ports_evidence_passes_when_no_task_listens(tmp_path: Path) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": []},
+        {"name": "task-b", "memory_mb": 512, "listen_ports": []},
+    ]
+
+    result = _host_ports_evidence(tmp_path, tasks)
+
+    assert result.ok
+    assert "concurrency 4" in result.detail
+
+
+def test_host_ports_evidence_refuses_a_task_that_listens(tmp_path: Path) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": [5432, 8000]},
+        {"name": "task-b", "memory_mb": 512, "listen_ports": []},
+    ]
+
+    result = _host_ports_evidence(tmp_path, tasks)
+
+    assert not result.ok
+    assert "task-a (5432, 8000)" in result.detail
+    assert "concurrency: 1" in result.detail
+    assert "task-b" not in result.detail
+
+
+@pytest.mark.parametrize("recorded", [{}, {"listen_ports": None}], ids=["predates", "unprobed"])
+def test_host_ports_evidence_fails_closed_without_evidence(tmp_path: Path, recorded: dict) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": []},
+        {"name": "task-b", "memory_mb": 512, **recorded},
+    ]
+
+    result = _host_ports_evidence(tmp_path, tasks)
+
+    assert not result.ok
+    assert "no listening-port evidence for task-b" in result.detail
+    assert "rerun `hrr check-machine`" in result.detail
+
+
+def test_host_ports_evidence_ignores_excluded_tasks(tmp_path: Path) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": []},
+        {"name": "task-b", "memory_mb": 512, "listen_ports": [80]},
+    ]
+    deps = _deps(
+        tmp_path,
+        profile={**_HOST_PROFILE, "container_network": "host"},
+        read_machine_check=lambda _path: _machine_check(tasks=tasks),
+    )
+    job = _job(concurrency=4, include=("task-a",))
+    job = replace(job, tasks=replace(job.tasks, host_ports="none"))
+
+    result = _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
+
+    assert result.ok
+
+
+@pytest.mark.parametrize("network", ["host", "bridge"])
+def test_host_ports_evidence_not_needed_at_concurrency_one_or_on_bridge(
+    tmp_path: Path, network: str
+) -> None:
+    deps = _deps(tmp_path, profile={**_HOST_PROFILE, "container_network": network})
+    concurrency = 1 if network == "host" else 8
+
+    result = _by_name(
+        _run(tmp_path, job=_job(concurrency=concurrency), deps=deps), "host_ports_evidence"
+    )
+
+    assert result.ok
+
+
 def test_memory_fits_fails_closed_for_task_without_memory_limit(tmp_path: Path) -> None:
     machine_check = _machine_check(
         tasks=[{"name": "task-a", "memory_mb": None}],
@@ -1321,6 +1404,7 @@ def test_run_checks_evaluates_every_check_after_an_early_failure(tmp_path: Path)
         "host_headroom",
         "proxy_host_reachable",
         "host_network_concurrency",
+        "host_ports_evidence",
     ]
     assert not _by_name(results, "model_card").ok
     assert not _by_name(results, "docker_clean").ok
