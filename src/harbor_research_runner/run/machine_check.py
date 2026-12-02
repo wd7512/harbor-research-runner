@@ -133,6 +133,14 @@ def _listen_ports(
     return sorted(ports) if ports is not None else None
 
 
+def _proxy_route(job: Job, check_dir: Path) -> dict:
+    """The oracle never calls the model, so the socket folder stays empty; the relay still
+    starts, so the check exercises the same container networking as a run."""
+    socket_dir = check_dir / "proxy-socket"
+    socket_dir.mkdir(exist_ok=True)
+    return {"socket_dir": socket_dir, "container_host": job.container_host, "port": job.proxy_port}
+
+
 def run_machine_check(
     job: Job, out: Path, with_do_nothing: bool, runs_dir: Path, deps: MachineCheckDeps
 ) -> MachineCheck:
@@ -179,8 +187,8 @@ def _run_machine_check_in_directory(
         oracle_config,
         profile,
         job.tasks.images,
-        check_dir / "compose-host-network.yaml",
         memory_kill_multiplier=limits.memory_kill_multiplier,
+        proxy_route=_proxy_route(job, check_dir),
     )
     write_job_config(check_dir / oracle_config_name, oracle_config)
     command = machine_check_command(check_dir, oracle_name, oracle_config_name)
@@ -219,8 +227,8 @@ def _run_machine_check_in_directory(
             config,
             profile,
             job.tasks.images,
-            check_dir / "compose-host-network.yaml",
             memory_kill_multiplier=limits.memory_kill_multiplier,
+            proxy_route=_proxy_route(job, check_dir),
         )
         write_job_config(check_dir / nop_config_name, config)
         command = machine_check_command(check_dir, nop_name, nop_config_name)
