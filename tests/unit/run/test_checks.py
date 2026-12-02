@@ -272,6 +272,15 @@ def test_git_task_source_record_includes_url_and_commit() -> None:
     }
 
 
+def test_git_task_source_record_includes_the_task_folder_path() -> None:
+    source = TaskSource("git", None, None, "https://example.invalid/tasks.git", "abc123", (), ())
+    job = replace(_job(), tasks=replace(source, git_path="tasks"))
+
+    assert task_source_record(job) == {
+        "git": {"url": "https://example.invalid/tasks.git", "commit": "abc123", "path": "tasks"}
+    }
+
+
 def test_keys_present_check_names_missing_variable(tmp_path: Path) -> None:
     results = _run(
         tmp_path,

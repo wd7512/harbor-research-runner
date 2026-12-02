@@ -487,5 +487,8 @@ def task_source_record(job: Job) -> dict:
     if tasks.kind == "path":
         return {"path": tasks.path, **images}
     if tasks.kind == "git":
-        return {"git": {"url": tasks.git_url, "commit": tasks.git_commit}, **images}
+        git = {"url": tasks.git_url, "commit": tasks.git_commit}
+        if tasks.git_path is not None:
+            git["path"] = tasks.git_path
+        return {"git": git, **images}
     raise ValueError(f"unknown task source kind {tasks.kind!r}")

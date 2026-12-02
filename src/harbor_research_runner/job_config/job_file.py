@@ -33,6 +33,7 @@ class TaskSource:
     exclude: tuple[str, ...]
     images: str = "prebuilt"
     host_ports: str = "unknown"
+    git_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -139,18 +140,25 @@ def _task_source(value: object) -> TaskSource:
     if len(kinds) != 1:
         raise JobFileError("tasks must specify exactly one of dataset, path, or git")
     kind = kinds[0]
-    dataset = path = git_url = git_commit = None
+    dataset = path = git_url = git_commit = git_path = None
     if kind == "dataset":
         dataset = _nonempty_string(data[kind], "tasks.dataset")
     elif kind == "path":
         path = _nonempty_string(data[kind], "tasks.path")
     else:
         git = _mapping(data[kind], "tasks.git")
-        _keys(git, {"url", "commit"}, "tasks.git")
+        _keys(git, {"url", "commit", "path"}, "tasks.git")
         git_url = _nonempty_string(_required(git, "url"), "tasks.git.url")
         git_commit = _nonempty_string(_required(git, "commit"), "tasks.git.commit")
         if not re.fullmatch(r"[0-9a-f]{40}", git_commit):
             raise JobFileError("tasks.git.commit must be 40 lowercase hexadecimal characters")
+        if "path" in git:
+            git_path = git["path"]
+            parts = git_path.split("/") if isinstance(git_path, str) else []
+            if not parts or any(part in {"", ".", ".."} for part in parts):
+                raise JobFileError(
+                    "tasks.git.path must be a relative folder in the repository, such as tasks"
+                )
     lists: dict[str, tuple[str, ...]] = {}
     for key in ("include", "exclude"):
         raw = data.get(key, [])
@@ -167,6 +175,7 @@ def _task_source(value: object) -> TaskSource:
         lists["exclude"],
         images,
         host_ports,
+        git_path,
     )
 
 
