@@ -64,8 +64,10 @@ After the merge is on `main` and its CI checks pass, create and push the annotat
 ```sh
 git switch main
 git pull --ff-only origin main
-git tag -a 0.1.0 -m "0.1.0"
-git push origin 0.1.0
+git tag -a v0.1.0 -m "v0.1.0"
+git push origin v0.1.0
 ```
 
-Replace `0.1.0` consistently if preparing a later release.
+Release tags carry a `v` prefix (`v0.1.0` … `v0.1.7`); the version in `pyproject.toml`, the
+towncrier commands and the branch names do not. Replace `0.1.0` consistently if preparing a later
+release.
