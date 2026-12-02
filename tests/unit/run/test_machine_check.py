@@ -622,6 +622,67 @@ def test_run_machine_check_reports_setup_errors_when_no_task_is_included(
     checks.host_lock.release()
 
 
+def test_run_machine_check_records_a_verifier_phase_failure_instead_of_aborting(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # A separate verifier environment that cannot start fails the trial in the verifier
+    # phase, after the agent phase finished; the task is excluded with the phase named.
+    _cache_fix_git_task(tmp_path, monkeypatch)
+    checks = _checks(tmp_path)
+
+    def run_harbor(argv: list[str], cwd: Path) -> int:
+        job_name = argv[argv.index("--job-name") + 1]
+        trial = cwd / job_name / "fix-git__jKxeyVV"
+        shutil.copytree(FIXTURE_ROOT / "setup-failed-fix-git" / "trial", trial)
+        result = json.loads((trial / "result.json").read_text(encoding="utf-8"))
+        result["agent_setup"] = {
+            "started_at": "2026-11-14T23:07:38Z",
+            "finished_at": "2026-11-14T23:07:39Z",
+        }
+        result["agent_execution"] = {
+            "started_at": "2026-11-14T23:07:39Z",
+            "finished_at": "2026-11-14T23:07:40Z",
+        }
+        result["verifier"] = {"started_at": "2026-11-14T23:07:41Z", "finished_at": None}
+        result["exception_info"]["exception_message"] = (
+            "Docker compose command failed for environment fix-git. Command: ..."
+        )
+        result["exception_info"]["occurred_at"] = "2026-11-14T23:07:42Z"
+        (trial / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        return 0
+
+    deps = MachineCheckDeps(
+        checks,
+        run_harbor,
+        lambda: 1_800_000_000.0,
+        host_arch=lambda: "arm64",
+        cleanup_projects=lambda _projects: None,
+        listen_probe=_FakeProbe,
+    )
+    job = replace(
+        _job(),
+        tasks=TaskSource(
+            "dataset",
+            "terminal-bench/terminal-bench-2-1",
+            None,
+            None,
+            None,
+            (FIX_GIT_TASK,),
+            (),
+            "build",
+        ),
+    )
+
+    with pytest.raises(
+        RuntimeError, match=r"zero included tasks.*fix-git: verifier: RuntimeError: Docker"
+    ):
+        run_machine_check(
+            job, tmp_path / "checks" / "machine-check.json", False, tmp_path / "runs", deps
+        )
+    checks.host_lock.release()
+
+
 def _run_local_task_machine_check(
     tmp_path: Path,
     *,

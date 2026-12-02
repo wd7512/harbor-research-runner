@@ -272,16 +272,22 @@ def _run_machine_check_in_directory(
                 "nothing_reward": nothing_rewards.get(name),
                 "setup_error": None,
             }
-        elif (
-            facts.exception_type is not None
-            and job_folder.failed_phase(facts) == "environment_setup"
-        ):
+        elif facts.exception_type is not None and (phase := job_folder.failed_phase(facts)) in {
+            "environment_setup",
+            "verifier",
+        }:
+            # The task's environment could not start, or its verifier could not run (for
+            # example a separate verifier environment that could not start): the task cannot
+            # be scored here, so it is excluded with the error and the other tasks' results are
+            # kept. An oracle that fails during the agent phase still fails the check.
             message = job_folder.exception_message(oracle_trial_dirs[name])
             first_line = message.splitlines()[0] if message else ""
             first_sentence = first_line.split(". ", 1)[0].rstrip(".")
+            where = "" if phase == "environment_setup" else f"{phase}: "
             logger.warning(
-                "task %s was excluded after environment setup failed with %s",
+                "task %s was excluded after %s failed with %s",
                 name,
+                "environment setup" if phase == "environment_setup" else phase,
                 facts.exception_type,
             )
             row |= {
@@ -289,7 +295,8 @@ def _run_machine_check_in_directory(
                 "agent_s": None,
                 "verifier_s": None,
                 "nothing_reward": None,
-                "setup_error": (
+                "setup_error": where
+                + (
                     f"{facts.exception_type}: {first_sentence}."
                     if first_sentence
                     else facts.exception_type
