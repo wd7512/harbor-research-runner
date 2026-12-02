@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import shlex
-import socket
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +33,7 @@ from harbor_research_runner.run.tool_identity import ToolIdentity
 from harbor_research_runner.run.watch import WatchResult
 from tests.support.docker_stub import stub_docker_dir
 from tests.support.fake_upstream import FakeUpstream
+from tests.support.ports import free_port
 
 _PROFILE = {
     "arch": "arm64",
@@ -57,12 +57,6 @@ class HarborProcess:
         return self.returncode
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def _run_deps(
     tmp_path: Path,
     upstream_url: str,
@@ -74,7 +68,7 @@ def _run_deps(
     task_source: dict | None = None,
     task_digest: str = "sha256:task",
 ) -> tuple[Path, Path, Path, RunDeps, int]:
-    port = _free_port()
+    port = free_port()
     machine_check_path = tmp_path / "machine-check.json"
     job_path = tmp_path / "job.yaml"
     job_path.write_text(

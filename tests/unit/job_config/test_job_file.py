@@ -432,3 +432,21 @@ def test_requires_job_sections(tmp_path: Path, section: str) -> None:
         text = text.replace("machine_check: checks/machine.json\n", "")
     with pytest.raises(JobFileError, match=section):
         load_job(write_job(tmp_path, text))
+
+
+def test_job_variant_defaults_to_none(tmp_path: Path) -> None:
+    assert load_job(write_job(tmp_path, valid_job())).variant is None
+
+
+def test_job_accepts_a_variant_name(tmp_path: Path) -> None:
+    text = valid_job().replace("limits: {}", "limits: {}\nvariant: high")
+
+    assert load_job(write_job(tmp_path, text)).variant == "high"
+
+
+@pytest.mark.parametrize("value", ['""', "3", "[high]", "null"])
+def test_job_rejects_a_variant_that_is_not_a_nonempty_string(tmp_path: Path, value: str) -> None:
+    text = valid_job().replace("limits: {}", f"limits: {{}}\nvariant: {value}")
+
+    with pytest.raises(JobFileError, match="variant"):
+        load_job(write_job(tmp_path, text))

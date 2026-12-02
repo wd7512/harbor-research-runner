@@ -565,6 +565,7 @@ def resume_run(
             environment,
             deps.checks,
             run_dir=run_dir,
+            frozen_tasks=[row["name"] for row in session.metadata.task_set["tasks"]],
         )
         failed = [f"{result.name}: {result.detail}" for result in checks if not result.ok]
         if failed:
@@ -802,7 +803,7 @@ def _agent_configs(job: Job, card: ModelCard, manifest_path: Path) -> list[tuple
             str(manifest_path),
             job.container_host,
             job.proxy_port,
-            card.default_variant,
+            job.variant if job.variant is not None else card.default_variant,
             model_card=asdict(card),
             prompting=arm.prompting,
             instruction_variants=arm.instruction_variants,
@@ -861,6 +862,8 @@ def _job_to_row(job: Job) -> dict:
     row = asdict(job)
     row["path"] = str(job.path)
     row["machine_check"] = str(job.machine_check)
+    for arm in row["arms"]:
+        arm["instruction_variants"] = None
     return row
 
 

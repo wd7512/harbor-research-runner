@@ -27,6 +27,21 @@ FIX_GIT_TASK = "terminal-bench/fix-git"
 FIX_GIT_DIGEST = "16948b980df9d96de616a205f5acca1c5d395de83ff4f8ffabcafacb93226f2e"
 
 
+class _FakeProbe:
+    """Stands in for the Docker listen probe; records ports for the fake oracle trial."""
+
+    ports: dict[str, frozenset[int]] = {"pass-bn-fit": frozenset()}
+
+    def __enter__(self) -> "_FakeProbe":
+        return self
+
+    def __exit__(self, *_exc: object) -> None:
+        return None
+
+    def listeners(self) -> dict[str, frozenset[int]]:
+        return dict(self.ports)
+
+
 def _job() -> Job:
     return Job(
         path=Path("job.yaml"),
@@ -201,6 +216,7 @@ def test_run_machine_check_writes_results_and_keeps_the_host_lock(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=lambda _projects: None,
+        listen_probe=_FakeProbe,
     )
     out = tmp_path / "checks" / "machine-check.json"
 
@@ -213,6 +229,7 @@ def test_run_machine_check_writes_results_and_keeps_the_host_lock(
     assert result.tasks[0]["memory_mb"] is None
     assert result.tasks[0]["agent_budget_s"] == 3600.0
     assert result.tasks[0]["nothing_reward"] == 0.0
+    assert result.tasks[0]["listen_ports"] == []
     assert result.host_fingerprint == "fingerprint"
     assert result.host_profile == {
         "arch": "arm64",
@@ -221,6 +238,44 @@ def test_run_machine_check_writes_results_and_keeps_the_host_lock(
     }
     assert checks.host_lock.held
     assert list((tmp_path / "runs").iterdir()) == []
+    checks.host_lock.release()
+
+
+@pytest.mark.parametrize(
+    ("seen", "expected"),
+    [({"pass-bn-fit": frozenset({8000, 5432})}, [5432, 8000]), ({}, None)],
+    ids=["listening", "never-probed"],
+)
+def test_run_machine_check_records_each_tasks_listening_ports(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    seen: dict[str, frozenset[int]],
+    expected: list[int] | None,
+) -> None:
+    package_cache = tmp_path / "cache" / "tasks" / "packages"
+    task_dir = package_cache / "terminal-bench" / "bn-fit-modify" / TASK_DIGEST
+    task_dir.mkdir(parents=True)
+    shutil.copyfile(FIXTURE_ROOT / "task-tomls" / "bn-fit-modify.task.toml", task_dir / "task.toml")
+    monkeypatch.setattr(harbor_task_id, "PACKAGE_CACHE_DIR", package_cache)
+    checks = _checks(tmp_path)
+
+    class Probe(_FakeProbe):
+        ports = seen
+
+    deps = MachineCheckDeps(
+        checks,
+        _fake_harbor(tmp_path, checks.host_lock),
+        lambda: 1_800_000_000.0,
+        host_arch=lambda: "arm64",
+        cleanup_projects=lambda _projects: None,
+        listen_probe=Probe,
+    )
+
+    result = run_machine_check(
+        _job(), tmp_path / "checks" / "machine-check.json", False, tmp_path / "runs", deps
+    )
+
+    assert result.tasks[0]["listen_ports"] == expected
     checks.host_lock.release()
 
 
@@ -266,6 +321,7 @@ def test_run_machine_check_cleans_its_network_residue_and_fails_if_it_remains(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=lambda projects: cleaned.append(projects),
+        listen_probe=_FakeProbe,
     )
     out = tmp_path / "checks" / "machine-check.json"
 
@@ -321,6 +377,7 @@ def test_run_machine_check_rescans_after_cleaning_its_network_residue(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=clean_owned_projects,
+        listen_probe=_FakeProbe,
     )
 
     result = run_machine_check(
@@ -367,6 +424,7 @@ def test_run_machine_check_does_not_clean_another_compose_project(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=lambda projects: cleaned.append(projects),
+        listen_probe=_FakeProbe,
     )
 
     result = run_machine_check(
@@ -419,6 +477,7 @@ def test_run_machine_check_excludes_environment_setup_failures(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=lambda _projects: None,
+        listen_probe=_FakeProbe,
     )
     job = replace(
         _job(),
@@ -487,6 +546,7 @@ def test_run_machine_check_still_rejects_incomplete_agent_phase_exception(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=lambda _projects: None,
+        listen_probe=_FakeProbe,
     )
     job = replace(
         _job(),
@@ -529,6 +589,7 @@ def test_run_machine_check_reports_setup_errors_when_no_task_is_included(
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
         cleanup_projects=lambda _projects: None,
+        listen_probe=_FakeProbe,
     )
     job = replace(
         _job(),
@@ -596,6 +657,7 @@ def _run_local_task_machine_check(
         host_arch=lambda: "arm64",
         image_arch=lambda _image: image_arch,
         cleanup_projects=lambda _projects: None,
+        listen_probe=_FakeProbe,
     )
     job = replace(
         _job(),

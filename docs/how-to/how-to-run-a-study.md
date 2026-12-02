@@ -49,7 +49,7 @@ These steps assume you have a pinned task repository, Docker, and a host suitabl
 
    The default `prebuilt` mode keeps Harbor's existing image behavior. Set `tasks.images: build` to force task images to build on the Docker host architecture.
 
-   On a host-network engine, concurrent tasks share host ports. Keep `tasks.host_ports: unknown` unless every included task is known not to listen on a fixed port; declare `tasks.host_ports: none` in that case to allow concurrency above 1.
+   On a host-network engine, concurrent tasks share host ports. Keep `tasks.host_ports: unknown` unless every included task is known not to listen on a fixed port; declare `tasks.host_ports: none` in that case to allow concurrency above 1. Run `hrr check-machine` at that concurrency: it records each task's listening ports (`listen_ports`), and the run is refused unless every task's list is empty.
 
    On a Linux Docker Engine host, set `proxy.host` to `0.0.0.0` and `proxy.container_host` to the Docker bridge gateway address reachable from Harbor's Compose network, because Harbor does not add a `host.docker.internal` host mapping.
 
