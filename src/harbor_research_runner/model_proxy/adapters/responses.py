@@ -15,6 +15,7 @@ import uuid
 from collections.abc import Callable
 from typing import Any
 
+from harbor_research_runner import defaults
 from harbor_research_runner.model_proxy.adapters.base import (
     DecodeResult,
     StreamTranslator,
@@ -53,16 +54,19 @@ def _translate_tool(tool: Any) -> dict[str, Any]:
         return {"type": "function", "name": "unknown", "parameters": {}}
     fn = tool.get("function")
     if isinstance(fn, dict):
-        out: dict[str, Any] = {"type": "function", "name": str(fn.get("name", "unknown"))}
+        out: dict[str, Any] = {
+            "type": "function",
+            "name": str(fn.get("name", defaults.PROXY_FUNCTION_NAME)),
+        }
         return _apply_tool_fields(out, fn)
-    out = {"type": "function", "name": str(tool.get("name", "unknown"))}
+    out = {"type": "function", "name": str(tool.get("name", defaults.PROXY_FUNCTION_NAME))}
     return _apply_tool_fields(out, tool)
 
 
 def _tool_result_item(message: dict[str, Any]) -> dict[str, Any]:
     return {
         "type": "function_call_output",
-        "call_id": str(message.get("tool_call_id", "")),
+        "call_id": str(message.get("tool_call_id", defaults.PROXY_TOOL_CALL_ID)),
         "output": _content_to_string(message.get("content")),
     }
 
@@ -79,9 +83,9 @@ def _assistant_tool_items(message: dict[str, Any], tool_calls: list[Any]) -> lis
         items.append(
             {
                 "type": "function_call",
-                "call_id": str(call.get("id", "")),
-                "name": str(fn.get("name", "unknown")),
-                "arguments": _args_to_string(fn.get("arguments", "")),
+                "call_id": str(call.get("id", defaults.PROXY_CALL_ID)),
+                "name": str(fn.get("name", defaults.PROXY_FUNCTION_NAME)),
+                "arguments": _args_to_string(fn.get("arguments", defaults.PROXY_ARGUMENTS)),
             }
         )
     return items
@@ -295,18 +299,24 @@ def _as_int(value: Any) -> int:
 
 def _chat_usage(usage: dict[str, Any], input_details: dict[str, Any]) -> dict[str, Any]:
     return {
-        "prompt_tokens": _as_int(usage.get("input_tokens", 0)),
-        "completion_tokens": _as_int(usage.get("output_tokens", 0)),
-        "total_tokens": _as_int(usage.get("total_tokens", 0)),
-        "prompt_tokens_details": {"cached_tokens": _as_int(input_details.get("cached_tokens", 0))},
+        "prompt_tokens": _as_int(usage.get("input_tokens", defaults.PROXY_INPUT_TOKENS)),
+        "completion_tokens": _as_int(usage.get("output_tokens", defaults.PROXY_OUTPUT_TOKENS)),
+        "total_tokens": _as_int(usage.get("total_tokens", defaults.PROXY_TOTAL_TOKENS)),
+        "prompt_tokens_details": {
+            "cached_tokens": _as_int(
+                input_details.get("cached_tokens", defaults.PROXY_CACHED_TOKENS)
+            )
+        },
     }
 
 
 def _ledger_triple(usage: dict[str, Any], input_details: dict[str, Any]) -> dict[str, int]:
     return {
-        "prompt_tokens": _as_int(usage.get("input_tokens", 0)),
-        "completion_tokens": _as_int(usage.get("output_tokens", 0)),
-        "cached_read_tokens": _as_int(input_details.get("cached_tokens", 0)),
+        "prompt_tokens": _as_int(usage.get("input_tokens", defaults.PROXY_INPUT_TOKENS)),
+        "completion_tokens": _as_int(usage.get("output_tokens", defaults.PROXY_OUTPUT_TOKENS)),
+        "cached_read_tokens": _as_int(
+            input_details.get("cached_tokens", defaults.PROXY_CACHED_TOKENS)
+        ),
     }
 
 
@@ -319,8 +329,12 @@ def _finish_reason(status: Any, has_tool_calls: bool) -> str:
 
 
 def _created_at(body: dict[str, Any]) -> int:
-    created = body.get("created_at", body.get("created", 0))
-    return created if isinstance(created, int) else 0
+    created = (
+        body.get("created_at")
+        if "created_at" in body
+        else body.get("created", defaults.PROXY_CREATED)
+    )
+    return created if isinstance(created, int) else defaults.PROXY_CHAT_CREATED
 
 
 def _response_tool_calls(output: Any) -> list[dict[str, Any]]:
@@ -332,11 +346,11 @@ def _response_tool_calls(output: Any) -> list[dict[str, Any]]:
             continue
         calls.append(
             {
-                "id": str(item.get("call_id", "")),
+                "id": str(item.get("call_id", defaults.PROXY_CALL_ID)),
                 "type": "function",
                 "function": {
-                    "name": str(item.get("name", "unknown")),
-                    "arguments": _args_to_string(item.get("arguments", "")),
+                    "name": str(item.get("name", defaults.PROXY_FUNCTION_NAME)),
+                    "arguments": _args_to_string(item.get("arguments", defaults.PROXY_ARGUMENTS)),
                 },
             }
         )
@@ -468,7 +482,7 @@ class ResponsesStreamTranslator(StreamTranslator):
         return self.feed(obj)
 
     def _upstream_index(self, obj: dict[str, Any]) -> int:
-        index = obj.get("output_index", 0)
+        index = obj.get("output_index", defaults.PROXY_OUTPUT_INDEX)
         return index if isinstance(index, int) else 0
 
     def _on_created(self, obj: dict[str, Any]) -> list[str]:
@@ -498,8 +512,8 @@ class ResponsesStreamTranslator(StreamTranslator):
             return []
         index = self._ordinal(self._upstream_index(obj))
         self._functions[index] = {
-            "call_id": str(item.get("call_id", "")),
-            "name": str(item.get("name", "unknown")),
+            "call_id": str(item.get("call_id", defaults.PROXY_CALL_ID)),
+            "name": str(item.get("name", defaults.PROXY_FUNCTION_NAME)),
         }
         return []
 
@@ -510,7 +524,7 @@ class ResponsesStreamTranslator(StreamTranslator):
         index = self._ordinal(self._upstream_index(obj))
         self._streamed_tool_args[index] = True
         self._completion_chars += responses_delta_chars(obj)
-        fn = self._functions.get(index, {})
+        fn = self._functions.get(index, dict(defaults.PROXY_FUNCTION_STATE))
         return [
             self._chunk(
                 {
@@ -520,7 +534,7 @@ class ResponsesStreamTranslator(StreamTranslator):
                             "id": fn.get("call_id") or None,
                             "type": "function",
                             "function": {
-                                "name": fn.get("name", "unknown"),
+                                "name": fn.get("name", defaults.PROXY_FUNCTION_NAME),
                                 "arguments": delta,
                             },
                         }
@@ -536,7 +550,7 @@ class ResponsesStreamTranslator(StreamTranslator):
             model = response["model"]
         if isinstance(model, str):
             self._served_model = model
-        event = obj.get("type", "")
+        event = obj.get("type", defaults.PROXY_EVENT_TYPE)
         if event == "response.created":
             return self._on_created(obj)
         if event == "response.output_text.delta":
