@@ -58,7 +58,9 @@ def _service_helper(run_dir: Path, port: int, pids_path: Path) -> int:
         job,
         card,
         Limits.from_dict({}, repetitions=1, verifier_timeout_multiplier=1.0),
-        SimpleNamespace(host={"host_profile": {"memory_cap": "kernel"}}),
+        SimpleNamespace(
+            host={"host_profile": {"memory_cap": "kernel", "container_network": "bridge"}}
+        ),
         {},
         ToolIdentity("1.0.0", "a" * 40),
     )

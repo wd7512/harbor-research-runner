@@ -318,7 +318,7 @@ class RunSession:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
             )
-            if self.metadata.host["host_profile"].get("container_network", "bridge") == "host":
+            if self.metadata.host["host_profile"]["container_network"] == "host":
                 # Short path: a Unix socket path is limited to about 100 bytes.
                 self.proxy_socket_dir = Path(tempfile.mkdtemp(prefix="hrr-proxy-"))
                 self._proxy_socket = process_group.spawn_group(
