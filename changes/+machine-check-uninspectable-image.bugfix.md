@@ -1,0 +1,1 @@
+The machine check no longer aborts when a prebuilt task's environment never started: its image is not on the host, so its architecture is recorded as unknown (with a warning) and the task is excluded with its setup error, while the other tasks' results are kept. A task that ran but whose image cannot be inspected still fails the check.

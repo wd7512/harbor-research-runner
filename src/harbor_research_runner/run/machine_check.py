@@ -68,8 +68,13 @@ def task_arches(
     docker_host_arch: str,
     image_arch: Callable[[str], str] = local_image_arch,
     images: str = "prebuilt",
-) -> dict[str, str]:
-    arches: dict[str, str] = {}
+) -> dict[str, str | None]:
+    """Each task's image architecture; None when its image is not on this host.
+
+    A task whose environment never started has no local image. Its row then carries the
+    setup error, and a task that did run with no inspectable image is refused later.
+    """
+    arches: dict[str, str | None] = {}
     for name in digests:
         try:
             task_toml = task_toml_texts[name]
@@ -91,9 +96,10 @@ def task_arches(
         try:
             arches[name] = image_arch(image)
         except Exception as exc:
-            raise ValueError(
-                f"could not determine architecture for task {name!r} image {image!r}: {exc}"
-            ) from exc
+            logger.warning(
+                "could not determine architecture for task %s image %s: %s", name, image, exc
+            )
+            arches[name] = None
     return arches
 
 
@@ -175,6 +181,7 @@ def _run_machine_check_in_directory(
         job.tasks.images,
         check_dir / "compose-host-network.yaml",
         memory_kill_multiplier=limits.memory_kill_multiplier,
+        task_network=job.tasks.network,
     )
     write_job_config(check_dir / oracle_config_name, oracle_config)
     command = machine_check_command(check_dir, oracle_name, oracle_config_name)
@@ -215,6 +222,7 @@ def _run_machine_check_in_directory(
             job.tasks.images,
             check_dir / "compose-host-network.yaml",
             memory_kill_multiplier=limits.memory_kill_multiplier,
+            task_network=job.tasks.network,
         )
         write_job_config(check_dir / nop_config_name, config)
         command = machine_check_command(check_dir, nop_name, nop_config_name)
@@ -255,6 +263,8 @@ def _run_machine_check_in_directory(
             and verifier_start is not None
             and verifier_finish is not None
         ):
+            if row["arch"] is None:
+                raise ValueError(f"could not determine architecture for task {name!r}, which ran")
             row |= {
                 "oracle_reward": facts.reward,
                 "agent_s": agent_finish - agent_start,
@@ -304,7 +314,11 @@ def _run_machine_check_in_directory(
     if job.tasks.images == "prebuilt":
         included_set = set(included)
         for task in tasks:
-            if task["name"] not in included_set and task["arch"] != docker_host_arch:
+            if (
+                task["name"] not in included_set
+                and task["arch"] is not None
+                and task["arch"] != docker_host_arch
+            ):
                 logger.warning(
                     "task %s was excluded: image architecture %s differs from Docker host "
                     "architecture %s; set tasks.images: build if this host cannot emulate %s",

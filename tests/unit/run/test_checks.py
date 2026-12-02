@@ -261,6 +261,12 @@ def test_built_dataset_task_source_record_includes_image_mode() -> None:
     assert task_source_record(job) == {"dataset": "bench/tasks", "images": "build"}
 
 
+def test_public_task_network_is_part_of_the_task_source_record() -> None:
+    job = replace(_job(), tasks=replace(_job().tasks, network="public"))
+
+    assert task_source_record(job) == {"dataset": "bench/tasks", "network": "public"}
+
+
 def test_git_task_source_record_includes_url_and_commit() -> None:
     job = replace(
         _job(),

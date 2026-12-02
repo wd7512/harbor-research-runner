@@ -481,14 +481,16 @@ def resolve_tasks(job: Job, machine_check: MachineCheck) -> list[str]:
 
 def task_source_record(job: Job) -> dict:
     tasks = job.tasks
-    images = {"images": tasks.images} if tasks.images == "build" else {}
+    extra: dict = {"images": tasks.images} if tasks.images == "build" else {}
+    if tasks.network == "public":
+        extra["network"] = "public"
     if tasks.kind == "dataset":
-        return {"dataset": tasks.dataset, **images}
+        return {"dataset": tasks.dataset, **extra}
     if tasks.kind == "path":
-        return {"path": tasks.path, **images}
+        return {"path": tasks.path, **extra}
     if tasks.kind == "git":
         git = {"url": tasks.git_url, "commit": tasks.git_commit}
         if tasks.git_path is not None:
             git["path"] = tasks.git_path
-        return {"git": git, **images}
+        return {"git": git, **extra}
     raise ValueError(f"unknown task source kind {tasks.kind!r}")

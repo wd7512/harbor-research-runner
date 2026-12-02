@@ -187,18 +187,22 @@ def test_task_arches_build_mode_uses_host_architecture_for_prebuilt_image() -> N
     assert arches == {"local-task": "arm64"}
 
 
-def test_task_arches_names_task_when_declared_image_is_unavailable() -> None:
+def test_task_arches_records_none_and_names_task_when_declared_image_is_unavailable(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     task_tomls = {
         "task-a": '[task]\nname = "task-a"\n[environment]\ndocker_image = "missing/image"\n'
     }
 
-    with pytest.raises(ValueError, match=r"task-a.*missing/image"):
-        task_arches(
-            task_tomls,
-            {"task-a": "sha256:task"},
-            "arm64",
-            image_arch=lambda _image: (_ for _ in ()).throw(ValueError("not local")),
-        )
+    arches = task_arches(
+        task_tomls,
+        {"task-a": "sha256:task"},
+        "arm64",
+        image_arch=lambda _image: (_ for _ in ()).throw(ValueError("not local")),
+    )
+
+    assert arches == {"task-a": None}
+    assert "task-a" in caplog.text and "missing/image" in caplog.text
 
 
 def test_run_machine_check_writes_results_and_keeps_the_host_lock(
@@ -436,11 +440,15 @@ def test_run_machine_check_does_not_clean_another_compose_project(
     checks.host_lock.release()
 
 
+@pytest.mark.parametrize("images", ["build", "prebuilt"])
 def test_run_machine_check_excludes_environment_setup_failures(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
+    images: str,
 ) -> None:
+    # In prebuilt mode the failed task's image was never pulled, so its architecture cannot
+    # be inspected; that must be recorded, not abort the whole check.
     package_cache = tmp_path / "cache" / "tasks" / "packages"
     for task, digest, filename in (
         (TASK, TASK_DIGEST, "bn-fit-modify.task.toml"),
@@ -476,6 +484,7 @@ def test_run_machine_check_excludes_environment_setup_failures(
         run_harbor,
         lambda: 1_800_000_000.0,
         host_arch=lambda: "arm64",
+        image_arch=lambda image: (_ for _ in ()).throw(ValueError(f"{image} not local")),
         cleanup_projects=lambda _projects: None,
         listen_probe=_FakeProbe,
     )
@@ -489,7 +498,7 @@ def test_run_machine_check_excludes_environment_setup_failures(
             None,
             (TASK, FIX_GIT_TASK),
             (),
-            "build",
+            images,
         ),
     )
 
@@ -508,9 +517,10 @@ def test_run_machine_check_excludes_environment_setup_failures(
         "RuntimeError: Docker compose command failed for environment fix-git."
     )
     warnings = [record.getMessage() for record in caplog.records if record.levelname == "WARNING"]
-    assert len(warnings) == 1
-    assert FIX_GIT_TASK in warnings[0]
-    assert "RuntimeError" in warnings[0]
+    assert len(warnings) == (1 if images == "build" else 2)
+    assert FIX_GIT_TASK in warnings[-1]
+    assert "RuntimeError" in warnings[-1]
+    assert by_name[FIX_GIT_TASK]["arch"] == ("arm64" if images == "build" else None)
     checks.host_lock.release()
 
 
