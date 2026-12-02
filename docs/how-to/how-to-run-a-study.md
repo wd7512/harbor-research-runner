@@ -24,6 +24,7 @@ These steps assume you have a pinned task repository, Docker, and a host suitabl
      git:
        url: https://example.org/your-pinned-task-repository.git
        commit: 0123456789abcdef0123456789abcdef01234567
+       # path: tasks   # only when the tasks sit in a folder, not at the repository root
      include: [task-name]
      exclude: []
      images: prebuilt

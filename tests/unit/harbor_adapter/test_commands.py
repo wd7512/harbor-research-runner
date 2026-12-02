@@ -1,4 +1,5 @@
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -132,6 +133,19 @@ def test_job_config_for_pinned_git_task_paths_matches_harbor_config():
     assert [(task.path, task.git_url, task.git_commit_id) for task in parsed.tasks] == [
         (Path(task_name), "https://example.test/tasks.git", commit)
         for task_name in ["task-a", "task-b", "task-c"]
+    ]
+
+
+def test_job_config_places_git_tasks_under_the_source_path():
+    commit = "c" * 40
+    source = TaskSource("git", None, None, "https://example.test/tasks.git", commit, (), ())
+    job = make_job(replace(source, git_path="tasks"))
+
+    config = job_config(job, ["task-a"], agents(), 1.0)
+
+    parsed = JobConfig.model_validate(config)
+    assert [(task.path, task.get_task_id().get_name()) for task in parsed.tasks] == [
+        (Path("tasks/task-a"), "task-a")
     ]
 
 

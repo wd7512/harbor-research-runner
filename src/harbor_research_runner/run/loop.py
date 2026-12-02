@@ -831,7 +831,8 @@ def _task_ref(job: Job) -> str:
         and job.tasks.git_url is not None
         and job.tasks.git_commit is not None
     ):
-        return f"{job.tasks.git_url}@{job.tasks.git_commit}"
+        path = f"#{job.tasks.git_path}" if job.tasks.git_path else ""
+        return f"{job.tasks.git_url}@{job.tasks.git_commit}{path}"
     raise ValueError("job task source is incomplete")
 
 

@@ -90,10 +90,11 @@ def _task_entries(job: Job, task_names: list[str]) -> dict:
         return {"datasets": [{"name": job.tasks.dataset, "task_names": task_names}]}
     if job.tasks.kind == "path":
         return {"datasets": [{"path": job.tasks.path, "task_names": task_names}]}
+    prefix = f"{job.tasks.git_path}/" if job.tasks.git_path else ""
     return {
         "tasks": [
             {
-                "path": task_name,
+                "path": f"{prefix}{task_name}",
                 "git_url": job.tasks.git_url,
                 "git_commit_id": job.tasks.git_commit,
             }
