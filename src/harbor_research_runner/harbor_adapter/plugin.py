@@ -15,7 +15,6 @@ from harbor.environments.docker.docker import DockerEnvironment
 from harbor.job import Job
 from harbor.models.job.plugin import BaseJobPlugin
 from harbor.models.job.result import JobResult
-from harbor.models.task.config import NetworkMode, NetworkPolicy
 from harbor.models.trial.config import TrialConfig
 from harbor.trial.hooks import TrialEvent, TrialHookEvent
 
@@ -38,64 +37,12 @@ _MAX_BACKOFF_S = 60.0
 
 
 class RunDockerEnvironment(DockerEnvironment):
-    """Harbor's Docker environment with the run's memory cap and task-network handling.
-
-    memory_multiplier scales the task's memory_mb into the container's cap (None: no cap).
-    host_network says every container shares the host's network, where Harbor cannot enforce
-    a task's network restriction (its egress sidecar needs a container network).
-    task_network "declared" keeps the task's restriction, and on the host network refuses at
-    start with a clear setup error; "public" drops the restriction (the job declares it).
-    """
-
-    def __init__(
-        self,
-        *,
-        task_env_config,
-        memory_multiplier: float | None = None,
-        host_network: bool = False,
-        task_network: str = "declared",
-        **kwargs,
-    ):
-        if task_network not in {"declared", "public"}:
-            raise ValueError(f"task_network must be declared or public; got {task_network!r}")
-        policies = [kwargs.get("network_policy"), *kwargs.get("phase_network_policies", ())]
-        self._restricted_modes = sorted(
-            {
-                policy.network_mode.value
-                for policy in policies
-                if policy is not None and policy.network_mode != NetworkMode.PUBLIC
-            }
-        )
-        self._host_network = host_network
-        self._task_network = task_network
-        if task_network == "public":
-            kwargs["network_policy"] = NetworkPolicy(network_mode=NetworkMode.PUBLIC)
-            kwargs["phase_network_policies"] = ()
-        if memory_multiplier is not None and task_env_config.memory_mb is not None:
+    def __init__(self, *, task_env_config, memory_multiplier: float, **kwargs):
+        if task_env_config.memory_mb is not None:
             kwargs["override_memory_mb"] = effective_memory_mb(
                 task_env_config.memory_mb, memory_multiplier
             )
         super().__init__(task_env_config=task_env_config.model_copy(), **kwargs)
-
-    def validate_network_policy_support(self, network_policy: NetworkPolicy | None = None) -> None:
-        if self._task_network == "public":
-            return
-        super().validate_network_policy_support(network_policy)
-
-    async def set_network_policy(self, network_policy: NetworkPolicy) -> None:
-        if self._task_network == "public":
-            return
-        await super().set_network_policy(network_policy)
-
-    async def start(self, force_build: bool) -> None:
-        if self._host_network and self._task_network == "declared" and self._restricted_modes:
-            raise RuntimeError(
-                "task declares network_mode "
-                + ", ".join(self._restricted_modes)
-                + ", which cannot be enforced on a host-network Docker engine; "
-                "set tasks.network: public in the job to run it without the restriction"
-            )
-        await super().start(force_build)
 
 
 class MemoryReservationGate:

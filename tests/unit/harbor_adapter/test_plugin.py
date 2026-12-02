@@ -5,10 +5,8 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
-from harbor.environments.docker.docker import DockerEnvironment
 from harbor.environments.factory import EnvironmentFactory
 from harbor.models.task.config import EnvironmentConfig as TaskEnvironmentConfig
-from harbor.models.task.config import NetworkMode, NetworkPolicy
 from harbor.models.trial.config import EnvironmentConfig as TrialEnvironmentConfig
 from harbor.models.trial.paths import TrialPaths
 from harbor.trial.hooks import TrialEvent
@@ -108,61 +106,6 @@ def test_harbor_factory_applies_scaled_memory_without_mutating_task_environment(
     assert isinstance(environment, RunDockerEnvironment)
     assert environment._effective_memory_mb == 192
     assert task_environment.memory_mb == 128
-
-
-def _environment(tmp_path: Path, monkeypatch, mode: str, **kwargs) -> RunDockerEnvironment:
-    monkeypatch.setattr(
-        DockerEnvironment, "_egress_control_kernel_support", classmethod(lambda cls: True)
-    )
-    return RunDockerEnvironment(
-        environment_dir=tmp_path,
-        environment_name="trial",
-        session_id="trial-session",
-        trial_paths=TrialPaths(tmp_path / "trial"),
-        task_env_config=TaskEnvironmentConfig(docker_image="python:3.12-slim"),
-        network_policy=NetworkPolicy(network_mode=NetworkMode(mode)),
-        **kwargs,
-    )
-
-
-def test_public_task_network_drops_a_declared_restriction(tmp_path, monkeypatch):
-    environment = _environment(tmp_path, monkeypatch, "no-network", task_network="public")
-
-    assert environment._enable_egress_control is False
-    environment.validate_network_policy_support(NetworkPolicy(network_mode=NetworkMode.NO_NETWORK))
-    asyncio.run(environment.set_network_policy(NetworkPolicy(network_mode=NetworkMode.NO_NETWORK)))
-
-
-def test_declared_task_network_keeps_the_restriction_off_the_host_network(tmp_path, monkeypatch):
-    environment = _environment(tmp_path, monkeypatch, "no-network")
-
-    assert environment._enable_egress_control is True
-
-
-def test_host_network_refuses_a_declared_restriction_at_start(tmp_path, monkeypatch):
-    environment = _environment(tmp_path, monkeypatch, "no-network", host_network=True)
-
-    with pytest.raises(RuntimeError, match=r"no-network.*tasks\.network: public"):
-        asyncio.run(environment.start(force_build=False))
-
-
-def test_host_network_starts_a_public_task(tmp_path, monkeypatch):
-    started = []
-
-    async def fake_start(self, force_build):
-        started.append(force_build)
-
-    monkeypatch.setattr(DockerEnvironment, "start", fake_start)
-    environment = _environment(tmp_path, monkeypatch, "public", host_network=True)
-
-    asyncio.run(environment.start(force_build=False))
-
-    assert started == [False]
-
-
-def test_run_docker_environment_rejects_an_unknown_task_network(tmp_path, monkeypatch):
-    with pytest.raises(ValueError, match="declared or public"):
-        _environment(tmp_path, monkeypatch, "public", task_network="open")
 
 
 def test_run_plugin_slowest_first_sorts_by_agent_timeout_stably(tmp_path: Path) -> None:

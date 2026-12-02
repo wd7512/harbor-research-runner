@@ -181,7 +181,6 @@ def _run_machine_check_in_directory(
         job.tasks.images,
         check_dir / "compose-host-network.yaml",
         memory_kill_multiplier=limits.memory_kill_multiplier,
-        task_network=job.tasks.network,
     )
     write_job_config(check_dir / oracle_config_name, oracle_config)
     command = machine_check_command(check_dir, oracle_name, oracle_config_name)
@@ -222,7 +221,6 @@ def _run_machine_check_in_directory(
             job.tasks.images,
             check_dir / "compose-host-network.yaml",
             memory_kill_multiplier=limits.memory_kill_multiplier,
-            task_network=job.tasks.network,
         )
         write_job_config(check_dir / nop_config_name, config)
         command = machine_check_command(check_dir, nop_name, nop_config_name)

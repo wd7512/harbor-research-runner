@@ -226,44 +226,6 @@ def test_apply_environment_policy_round_trips_native_build_and_host_network(tmp_
         assert parsed.environment.extra_docker_compose == [compose_path]
 
 
-def test_host_network_installs_the_run_environment_with_the_task_network():
-    config = apply_host_policy(
-        {"job_name": "harbor-job"},
-        {"memory_cap": "none", "container_network": "host"},
-        "prebuilt",
-        Path("unused.yaml"),
-        task_network="public",
-    )
-
-    environment = JobConfig.model_validate(config).environment
-    assert environment.import_path == (
-        "harbor_research_runner.harbor_adapter.plugin:RunDockerEnvironment"
-    )
-    assert environment.kwargs == {"host_network": True, "task_network": "public"}
-
-
-def test_bridge_network_with_declared_task_network_keeps_the_kwargs():
-    config = apply_host_policy(
-        {"job_name": "harbor-job"},
-        {"memory_cap": "kernel", "container_network": "bridge"},
-        "prebuilt",
-        Path("unused.yaml"),
-    )
-
-    assert config["environment"]["kwargs"] == {"memory_multiplier": 1.0}
-
-
-def test_unknown_task_network_is_rejected():
-    with pytest.raises(ValueError, match="task network"):
-        apply_host_policy(
-            {"job_name": "harbor-job"},
-            {"memory_cap": "kernel", "container_network": "bridge"},
-            "prebuilt",
-            Path("unused.yaml"),
-            task_network="open",
-        )
-
-
 def test_apply_environment_policy_leaves_prebuilt_bridge_config_unmodified(tmp_path: Path):
     job = make_job(TaskSource("dataset", "org/dataset", None, None, None, (), ()))
     configs = {

@@ -29,7 +29,6 @@ These steps assume you have a pinned task repository, Docker, and a host suitabl
      exclude: []
      images: prebuilt
      host_ports: unknown
-     # network: public   # only to run tasks without their declared network restriction
    machine_check: checks/machine-check.json
    arms:
      - label: baseline
@@ -52,8 +51,6 @@ These steps assume you have a pinned task repository, Docker, and a host suitabl
    The default `prebuilt` mode keeps Harbor's existing image behavior. Set `tasks.images: build` to force task images to build on the Docker host architecture.
 
    On a host-network engine, concurrent tasks share host ports. Keep `tasks.host_ports: unknown` unless every included task is known not to listen on a fixed port; declare `tasks.host_ports: none` in that case to allow concurrency above 1. Run `hrr check-machine` at that concurrency: it records each task's listening ports (`listen_ports`), and the run is refused unless every task's list is empty.
-
-   A task can declare a network restriction (`network_mode = "no-network"` or `"allowlist"` in its `task.toml`). Harbor enforces it with a sidecar container on a Docker network, which a host-network engine does not have, so there such a task fails environment setup with an error naming `tasks.network`, and the machine check excludes it. To run it anyway, set `tasks.network: public`: every task in the job then runs without its restriction (agent and verifier can reach any host). This changes what the task measures, so record it as a deviation. The machine check records `network: public` in its task source, so a run must use the same setting as its machine check.
 
    On a Linux Docker Engine host, set `proxy.host` to `0.0.0.0` and `proxy.container_host` to the Docker bridge gateway address reachable from Harbor's Compose network, because Harbor does not add a `host.docker.internal` host mapping.
 

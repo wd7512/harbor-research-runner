@@ -473,25 +473,3 @@ def test_git_task_source_rejects_a_path_outside_or_malformed(tmp_path: Path, pat
 
     with pytest.raises(JobFileError, match="tasks.git.path"):
         load_job(write_job(tmp_path, text))
-
-
-def test_task_network_defaults_to_declared(tmp_path: Path) -> None:
-    assert load_job(write_job(tmp_path, valid_job())).tasks.network == "declared"
-
-
-def test_task_network_accepts_public(tmp_path: Path) -> None:
-    text = valid_job().replace(
-        "  dataset: example/data", "  dataset: example/data\n  network: public"
-    )
-
-    assert load_job(write_job(tmp_path, text)).tasks.network == "public"
-
-
-@pytest.mark.parametrize("value", ["open", "3", "null"])
-def test_task_network_rejects_other_values(tmp_path: Path, value: str) -> None:
-    text = valid_job().replace(
-        "  dataset: example/data", f"  dataset: example/data\n  network: {value}"
-    )
-
-    with pytest.raises(JobFileError, match="tasks.network"):
-        load_job(write_job(tmp_path, text))

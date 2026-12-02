@@ -34,7 +34,6 @@ class TaskSource:
     images: str = "prebuilt"
     host_ports: str = "unknown"
     git_path: str | None = None
-    network: str = "declared"
 
 
 @dataclass(frozen=True)
@@ -128,7 +127,7 @@ def _task_source(value: object) -> TaskSource:
     data = _mapping(value, "tasks")
     _keys(
         data,
-        {"dataset", "path", "git", "include", "exclude", "images", "host_ports", "network"},
+        {"dataset", "path", "git", "include", "exclude", "images", "host_ports"},
         "tasks",
     )
     images = data.get("images", "prebuilt")
@@ -137,9 +136,6 @@ def _task_source(value: object) -> TaskSource:
     host_ports = data.get("host_ports", "unknown")
     if not isinstance(host_ports, str) or host_ports not in {"unknown", "none"}:
         raise JobFileError("tasks.host_ports must be unknown or none")
-    network = data.get("network", "declared")
-    if not isinstance(network, str) or network not in {"declared", "public"}:
-        raise JobFileError("tasks.network must be declared or public")
     kinds = [key for key in ("dataset", "path", "git") if key in data]
     if len(kinds) != 1:
         raise JobFileError("tasks must specify exactly one of dataset, path, or git")
@@ -180,7 +176,6 @@ def _task_source(value: object) -> TaskSource:
         images,
         host_ports,
         git_path,
-        network,
     )
 
 

@@ -55,10 +55,7 @@ def apply_host_policy(
     overlay_path: Path,
     *,
     memory_kill_multiplier: float = DEFAULT_MEMORY_MULTIPLIER,
-    task_network: str = "declared",
 ) -> dict:
-    if task_network not in {"declared", "public"}:
-        raise ValueError(f"unsupported task network {task_network!r}")
     memory_cap = profile["memory_cap"]
     if memory_cap == "none":
         environment = config.setdefault("environment", {})
@@ -85,14 +82,6 @@ def apply_host_policy(
         environment["extra_docker_compose"] = [str(overlay_path.resolve())]
     elif container_network != "bridge":
         raise ValueError(f"unsupported container network {container_network!r}")
-    if container_network == "host" or task_network == "public":
-        # RunDockerEnvironment refuses a task's network restriction it cannot enforce on the
-        # host network, or drops it when the job sets tasks.network: public.
-        environment = config.setdefault("environment", {})
-        environment["import_path"] = MEMORY_ENVIRONMENT
-        kwargs = environment.setdefault("kwargs", {})
-        kwargs["host_network"] = container_network == "host"
-        kwargs["task_network"] = task_network
     return config
 
 
