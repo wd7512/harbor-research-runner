@@ -419,7 +419,13 @@ def test_legacy_config_uses_object_permission_and_options_npm() -> None:
     config = json.loads(config_files(facts, _MODEL, _PROXY_BASE_URL, None)[_CONFIG_PATH])
     entry = config["provider"]["ahe"]
 
-    assert config["permission"] == {"edit": "allow", "bash": "allow", "webfetch": "allow"}
+    assert config["permission"] == {
+        "edit": "allow",
+        "bash": "allow",
+        "webfetch": "allow",
+        "doom_loop": "allow",
+        "external_directory": "allow",
+    }
     assert "websearch" not in config
     assert entry["options"]["npm"] == "@ai-sdk/openai-compatible"
 
