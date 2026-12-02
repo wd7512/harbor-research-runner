@@ -1,0 +1,1 @@
+OpenCode 1.0.x (`legacy-v1.0`) no longer stops at an interactive permission prompt. Its config now also allows `doom_loop` and `external_directory`, which 1.0.x defaults to `ask`; an agent that touched a path outside the task folder, or repeated a tool call, waited for an answer until its agent timeout and scored a fail. Later eras already allow every permission.

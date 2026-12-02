@@ -43,7 +43,9 @@
   "permission": {
     "edit": "allow",
     "bash": "allow",
-    "webfetch": "allow"
+    "webfetch": "allow",
+    "doom_loop": "allow",
+    "external_directory": "allow"
   },
   "share": "disabled",
   "small_model": "_title_suppress/title-suppress"
