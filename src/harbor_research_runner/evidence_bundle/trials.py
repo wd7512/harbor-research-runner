@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from statistics import median
 
+from harbor_research_runner import defaults
 from harbor_research_runner.harbor_adapter.job_folder import (
     read_trial,
     read_trial_details,
@@ -97,7 +98,7 @@ def build_trial_rows(run_dir: Path) -> list[TrialRow]:
                 )
             )
             memory_peak, sampled_limit = memory_stats.get(
-                (sample_location, facts.trial), (None, None)
+                (sample_location, facts.trial), defaults.EVIDENCE_MEMORY_STATS
             )
             declared_limit = (
                 sampled_limit if sample_location == "canary-job" else task_memory.get(facts.task)
@@ -108,7 +109,7 @@ def build_trial_rows(run_dir: Path) -> list[TrialRow]:
                 arm=facts.arm,
                 harness=arm["harness"],
                 commit=arm["commit"],
-                prompting=arm.get("prompting", "direct"),
+                prompting=arm.get("prompting", defaults.EVIDENCE_PROMPTING),
                 instruction_sha256=details.instruction_sha256,
                 model=metadata["model_card"]["id"],
                 location=location,

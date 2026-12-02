@@ -8,3 +8,7 @@ def test_defaults_imports_nothing():
     tree = ast.parse(Path(defaults.__file__).read_text(encoding="utf-8"))
 
     assert not [node for node in ast.walk(tree) if isinstance(node, ast.Import | ast.ImportFrom)]
+
+
+def test_evidence_set_aside_cap_defaults_to_twice_repetitions():
+    assert defaults.evidence_max_set_asides_per_slot(3) == 6
