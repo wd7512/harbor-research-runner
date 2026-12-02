@@ -4,6 +4,27 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 
 <!-- towncrier release notes start -->
 
+## 0.1.7 (2026-12-02)
+
+### Added
+
+- Job files accept `tasks.git.path`, the folder in a git task repository that holds the tasks (for example `tasks` in Harbor Index). `include` keeps plain task names; Harbor clones `<path>/<name>`, and the machine check records the path in its task source.
+- On a host-network Docker engine (no bridge, for example rootless Docker on a Slurm cluster), hrr now enforces a task's declared network itself instead of failing: a container that any policy marks `no-network` gets no network, and the agent's container reaches only the model proxy, through a pinned `alpine/socat` relay and a Unix socket. Public containers keep the host network; allowlist tasks are refused with a clear error. Separate verifier environments now get the host-network setup too (before, they fell back to Docker's default network and could not start).
+
+### Fixed
+
+- The `arms_pinned` launch check no longer fails when the machine check records a task whose architecture is unknown (`arch: null`); it needs only the host architecture for that task.
+- The machine check no longer aborts on one task that cannot be scored. A prebuilt task whose environment never started has no local image, so its architecture is recorded as unknown (with a warning) instead of failing the check. A task whose oracle trial fails in the verifier phase (for example a separate verifier environment that cannot start) is now excluded with its error, prefixed `verifier:`, like a task whose environment setup fails; the other tasks' results are kept. An oracle that fails during the agent phase, or a task that ran but whose image cannot be inspected, still fails the check.
+
+### Documentation
+
+- Expand the Slurm how-to with launch pitfalls found in practice: reusing a machine check across runs on the same host (and how `hrr run` re-validates it), the exact three-field `HRR_REGISTRY_AUTH` format, keeping the harness image in `HRR_IMAGE_CACHE` for `tasks.images: prebuilt`, and that `instruction_variants` arms must cover the `say-hello` canary instruction.
+
+### Internal
+
+- Every default value now lives in `defaults.py`. Any `.get(key, default)` must take its default from there; `tests/integration/test_defaults.py` fails on any other default and names the file and line.
+
+
 ## 0.1.6 (2026-12-01)
 
 ### Added
