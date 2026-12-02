@@ -1,1 +1,0 @@
-Job files accept `tasks.git.path`, the folder in a git task repository that holds the tasks (for example `tasks` in Harbor Index). `include` keeps plain task names; Harbor clones `<path>/<name>`, and the machine check records the path in its task source.
