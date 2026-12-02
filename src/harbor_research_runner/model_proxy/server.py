@@ -16,6 +16,7 @@ from typing import Any, cast
 
 import httpx
 
+from harbor_research_runner import defaults
 from harbor_research_runner.local_http import LocalHTTPServer
 from harbor_research_runner.model_proxy.adapters import UnsupportedAdapterPair, select_adapter
 from harbor_research_runner.model_proxy.bodies import BodyStore
@@ -147,7 +148,9 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             return
         try:
             rows = self.state.ledger.history().rows
-            seq = max((row.get("seq", 0) for row in rows), default=0)
+            seq = max(
+                (row.get("seq", defaults.PROXY_SEQ) for row in rows), default=defaults.PROXY_SEQ
+            )
         except LedgerUnavailable as exc:
             self.state.fail_ledger(exc)
             self._send(_UNAVAILABLE_BODY, 503)

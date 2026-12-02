@@ -5,6 +5,8 @@ from __future__ import annotations
 import logging
 from typing import Any
 
+from harbor_research_runner import defaults
+
 logger = logging.getLogger(__name__)
 
 
@@ -36,17 +38,27 @@ def normalize_usage_dict(raw: Any) -> dict[str, Any]:
     prompt_details = _as_dict(raw.get("prompt_tokens_details"))
     input_details = _as_dict(raw.get("input_tokens_details"))
     if "cached_read_tokens" in raw or "cache_read_tokens" in raw:
-        cached = raw.get("cached_read_tokens", raw.get("cache_read_tokens", 0))
+        cached = raw.get("cached_read_tokens")
+        if cached is None:
+            cached = raw.get("cache_read_tokens", defaults.PROXY_CACHE_READ_TOKENS)
     else:
-        cached = prompt_details.get("cached_tokens", input_details.get("cached_tokens", 0))
+        cached = prompt_details.get("cached_tokens")
+        if cached is None:
+            cached = input_details.get("cached_tokens", defaults.PROXY_CACHE_READ_TOKENS)
     return {
-        "prompt_tokens": as_optional_int(raw.get("prompt_tokens", raw.get("input_tokens"))),
+        "prompt_tokens": as_optional_int(
+            raw.get("prompt_tokens")
+            if raw.get("prompt_tokens") is not None
+            else raw.get("input_tokens")
+        ),
         "completion_tokens": as_optional_int(
-            raw.get("completion_tokens", raw.get("output_tokens"))
+            raw.get("completion_tokens")
+            if raw.get("completion_tokens") is not None
+            else raw.get("output_tokens")
         ),
         "cached_read_tokens": as_int(cached),
-        "prompt_chars": as_int(raw.get("prompt_chars", 0)),
-        "completion_chars": as_int(raw.get("completion_chars", 0)),
+        "prompt_chars": as_int(raw.get("prompt_chars", defaults.PROXY_PROMPT_CHARS)),
+        "completion_chars": as_int(raw.get("completion_chars", defaults.PROXY_COMPLETION_CHARS)),
     }
 
 
