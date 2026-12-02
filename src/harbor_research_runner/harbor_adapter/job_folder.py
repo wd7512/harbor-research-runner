@@ -8,6 +8,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from harbor_research_runner import defaults
 from harbor_research_runner.harbor_adapter.folders import HarborFolderError, trial_folders
 from harbor_research_runner.harbor_adapter.task_files import task_id
 from harbor_research_runner.trial_validity.phase_table import failed_phase
@@ -126,7 +127,7 @@ def task_budgets(job_dir: Path, task_tomls: Mapping[str, str]) -> dict[str, tupl
         override = agent.get("override_timeout_sec")
         agent_timeout = task_agent if override is None else _timeout_value(override, trial_dir)
         lock = _read_lock(trial_dir)
-        multiplier = lock.get("timeout_multiplier", 1.0)
+        multiplier = lock.get("timeout_multiplier", defaults.HARBOR_TIMEOUT_MULTIPLIER)
         multiplier_value = _timeout_value(multiplier, trial_dir)
         trial_budget = (agent_timeout * multiplier_value, task_verifier * multiplier_value)
         previous = budgets.get(task)

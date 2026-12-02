@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host import cleanup
 from harbor_research_runner.docker_host.cleanup import (
     Inventory,
@@ -238,11 +239,14 @@ def run_checks(
         problems: list[str] = []
         arches = {arch}
         if machine_check is not None:
-            task_arches = {task["name"]: task.get("arch", arch) for task in machine_check.tasks}
+            task_arches = {
+                task["name"]: task["arch"] if "arch" in task else arch
+                for task in machine_check.tasks
+            }
             arches.update(
                 task_arches[name]
                 for name in resolve_tasks(job, machine_check)
-                if name in task_arches
+                if task_arches.get(name) is not None
             )
         for arm in job.arms:
             if arm.harness != "fake":
@@ -409,7 +413,7 @@ def run_checks(
             list(frozen_tasks) if frozen_tasks is not None else resolve_tasks(job, machine_check)
         )
         for name in names:
-            ports = recorded.get(name, {}).get("listen_ports")
+            ports = recorded.get(name, defaults.run_recorded_task()).get("listen_ports")
             if not isinstance(ports, list):
                 unprobed.append(name)
             elif ports:

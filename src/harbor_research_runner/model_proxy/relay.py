@@ -15,6 +15,7 @@ from typing import cast
 
 import httpx
 
+from harbor_research_runner import defaults
 from harbor_research_runner.model_proxy.adapters.base import (
     UpstreamAdapter,
     UpstreamDecodeError,
@@ -799,7 +800,7 @@ def _chunk_stream(body: _UpstreamBody, first: bytes) -> Iterator[bytes]:
 
 
 def _response_headers(response: httpx.Response) -> dict[str, str]:
-    headers = {"Content-Type": response.headers.get("content-type", "application/json")}
+    headers = {"Content-Type": response.headers.get("content-type", defaults.PROXY_CONTENT_TYPE)}
     retry_after = response.headers.get("Retry-After")
     if retry_after is not None:
         headers["Retry-After"] = retry_after

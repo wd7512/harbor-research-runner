@@ -6,6 +6,8 @@ from collections.abc import Callable, Mapping
 
 from harbor_research_runner.docker_host.cleanup import DOCKER_TIMEOUT_S
 
+_ARCH_NAMES = {"amd64": "amd64", "arm64": "arm64", "x86_64": "amd64", "aarch64": "arm64"}
+
 
 def host_profile(run: Callable = subprocess.run) -> dict:
     result = run(
@@ -55,9 +57,9 @@ def host_profile(run: Callable = subprocess.run) -> dict:
     if not isinstance(memory_bytes, int) or isinstance(memory_bytes, bool) or memory_bytes < 0:
         raise ValueError("Docker returned an invalid MemTotal value")
     architecture = info["Architecture"].lower()
-    arch = {"x86_64": "amd64", "aarch64": "arm64"}.get(architecture, architecture)
-    if arch not in {"amd64", "arm64"}:
+    if architecture not in _ARCH_NAMES:
         raise ValueError(f"Docker returned an unsupported architecture {architecture!r}")
+    arch = _ARCH_NAMES[architecture]
     cpus = info["NCPU"]
     if not isinstance(cpus, int) or isinstance(cpus, bool) or cpus < 1:
         raise ValueError("Docker returned an invalid NCPU value")

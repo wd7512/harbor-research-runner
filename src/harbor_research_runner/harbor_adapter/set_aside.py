@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from collections import Counter
 from pathlib import Path
 
 from harbor_research_runner.records.jsonl import append_row, read_rows
@@ -70,13 +71,13 @@ def set_aside(
 
 
 def set_aside_counts(events: list[dict]) -> dict[tuple[str, str], int]:
-    counts: dict[tuple[str, str], int] = {}
+    counts: Counter[tuple[str, str]] = Counter()
     for event in events:
         if event.get("type") != "set_aside":
             continue
         key = (event["task"], event["arm"])
-        counts[key] = counts.get(key, 0) + 1
-    return counts
+        counts[key] += 1
+    return dict(counts)
 
 
 def earlier_reasons(events: list[dict], task: str, arm: str) -> tuple[str, ...]:

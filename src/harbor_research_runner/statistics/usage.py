@@ -1,3 +1,4 @@
+from collections import Counter
 from statistics import median
 
 from harbor_research_runner.records.trials import TrialRow
@@ -23,9 +24,9 @@ def usage_medians(rows: list[TrialRow], arm: str) -> dict[str, float | None]:
 
 
 def label_counts(rows: list[TrialRow], arm: str) -> dict[str, int]:
-    counts: dict[str, int] = {}
+    counts: Counter[str] = Counter()
     for row in rows:
         if row.arm == arm:
             for label in row.labels:
-                counts[label] = counts.get(label, 0) + 1
+                counts[label] += 1
     return dict(sorted(counts.items()))

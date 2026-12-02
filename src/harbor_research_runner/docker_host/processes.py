@@ -5,6 +5,8 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from harbor_research_runner import defaults
+
 
 def pids_naming_run(run_dir: Path, run: Callable = subprocess.run) -> list[int]:
     result = run(
@@ -29,6 +31,6 @@ def pids_naming_run(run_dir: Path, run: Callable = subprocess.run) -> list[int]:
 
 def _ancestry(pid: int, parents: dict[int, int]) -> set[int]:
     chain = {pid}
-    while (pid := parents.get(pid, 0)) > 1 and pid not in chain:
+    while (pid := parents.get(pid, defaults.DOCKER_PARENT_PID)) > 1 and pid not in chain:
         chain.add(pid)
     return chain

@@ -10,6 +10,7 @@ import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
@@ -64,7 +65,9 @@ def _deadline_timestamp(value: str | None) -> float | None:
 
 def _loopback_for(host: str) -> str:
     """The address to reach a proxy bound to host from the same machine."""
-    return {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)
+    if host == "::":
+        return "::1"
+    return "127.0.0.1" if host in {"0.0.0.0", ""} else host
 
 
 def _proxy_route(session: RunSession) -> dict | None:
@@ -403,12 +406,12 @@ def slots_status(
     limits: Limits,
 ) -> SlotsStatus:
     verdicts = final_verdicts(verdict_events)
-    valid_counts: dict[tuple[str, str], int] = {}
-    set_aside_counts: dict[tuple[str, str], int] = {}
+    valid_counts: Counter[tuple[str, str]] = Counter()
+    set_aside_counts: Counter[tuple[str, str]] = Counter()
     for event in set_aside_events:
         if event.get("type") == "set_aside" and event.get("reason") not in CAP_EXEMPT_REASONS:
             slot = (event["task"], event["arm"])
-            set_aside_counts[slot] = set_aside_counts.get(slot, 0) + 1
+            set_aside_counts[slot] += 1
 
     to_set_aside: list[str] = []
     unmeasured_final: list[str] = []
@@ -418,16 +421,16 @@ def slots_status(
             continue
         slot = (event["task"], event["arm"])
         if event["valid"]:
-            valid_counts[slot] = valid_counts.get(slot, 0) + 1
+            valid_counts[slot] += 1
             if not event["measured"]:
                 unmeasured_final.append(trial)
         elif event.get("reason") in CAP_EXEMPT_REASONS:
             to_set_aside.append(trial)
-        elif set_aside_counts.get(slot, 0) < limits.max_set_asides_per_slot:
+        elif set_aside_counts[slot] < limits.max_set_asides_per_slot:
             to_set_aside.append(trial)
-            set_aside_counts[slot] = set_aside_counts.get(slot, 0) + 1
+            set_aside_counts[slot] += 1
 
-    complete = [slot for slot in planned if valid_counts.get(slot, 0) >= repetitions]
+    complete = [slot for slot in planned if valid_counts[slot] >= repetitions]
     complete_set = set(complete)
     return SlotsStatus(
         complete=complete,

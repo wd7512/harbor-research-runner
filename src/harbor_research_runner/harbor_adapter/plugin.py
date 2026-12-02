@@ -23,6 +23,7 @@ from harbor.models.task.config import NetworkMode
 from harbor.models.trial.config import TrialConfig
 from harbor.trial.hooks import TrialEvent, TrialHookEvent
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host.cleanup import docker_memory_mb
 from harbor_research_runner.docker_host.proxy_socket import RELAY_SERVICE as PROXY_RELAY_SERVICE
 from harbor_research_runner.docker_host.proxy_socket import SOCKET_NAME as PROXY_SOCKET_NAME
@@ -116,7 +117,7 @@ class RunDockerEnvironment(DockerEnvironment):
                 policy.network_mode
                 for policy in (
                     kwargs.get("network_policy"),
-                    *kwargs.get("phase_network_policies", ()),
+                    *kwargs.get("phase_network_policies", defaults.HARBOR_PHASE_NETWORK_POLICIES),
                 )
                 if policy is not None
             } or {NetworkMode.PUBLIC}
@@ -419,7 +420,7 @@ class RunPlugin(BaseJobPlugin):
             task_data = tomllib.loads(path.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError) as exc:
             raise HarborFolderError(f"cannot read task memory for {label!r}: {exc}") from exc
-        environment = task_data.get("environment", {})
+        environment = task_data.get("environment", defaults.task_environment())
         memory_mb = environment.get("memory_mb") if isinstance(environment, dict) else None
         if isinstance(memory_mb, bool) or not isinstance(memory_mb, int) or memory_mb < 0:
             raise HarborFolderError(

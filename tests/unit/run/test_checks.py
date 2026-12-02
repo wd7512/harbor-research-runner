@@ -790,6 +790,39 @@ def test_arms_pinned_check_refuses_task_architecture_missing_from_manifest(
     assert "amd64" in result.detail
 
 
+def test_arms_pinned_check_needs_only_the_host_architecture_for_an_uninspected_task(
+    tmp_path: Path,
+) -> None:
+    task = {"name": "task-a", "digest": "task-digest", "arch": None}
+    machine_check = _machine_check(tasks=[task])
+    deps = _deps(tmp_path, read_machine_check=lambda _path: machine_check)
+    entry = ImageEntry(
+        harness="opencode",
+        commit=_COMMIT,
+        version="1.19.3",
+        arch="arm64",
+        ref="hrr/opencode:test-arm64",
+        digest=_DIGEST,
+        build_method="source",
+        built_at="2026-11-11",
+        withdrawn=False,
+        withdrawn_reason="",
+    )
+
+    result = _by_name(
+        _run(
+            tmp_path,
+            job=_job(harness="opencode"),
+            manifest={("opencode", _COMMIT, "arm64"): entry},
+            deps=deps,
+            arch="arm64",
+        ),
+        "arms_pinned",
+    )
+
+    assert result.ok, result.detail
+
+
 def test_arms_pinned_check_accepts_all_task_architectures(tmp_path: Path) -> None:
     machine_check = _machine_check(
         tasks=[{"name": "task-a", "digest": "task-digest", "arch": "amd64"}]

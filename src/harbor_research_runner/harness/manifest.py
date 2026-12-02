@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host import images
 
 
@@ -84,7 +85,9 @@ def load_manifest(path: Path) -> dict[tuple[str, str, str], ImageEntry]:
             withdrawn = commit_data.get("withdrawn")
             if not isinstance(withdrawn, bool):
                 raise ManifestError("withdrawn must be a boolean")
-            withdrawn_reason = commit_data.get("withdrawn_reason", "")
+            withdrawn_reason = commit_data.get(
+                "withdrawn_reason", defaults.HARNESS_WITHDRAWN_REASON
+            )
             if not isinstance(withdrawn_reason, str):
                 raise ManifestError("withdrawn_reason must be a string")
             images = commit_data.get("images")

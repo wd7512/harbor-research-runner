@@ -10,6 +10,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.evidence_bundle.report import render_report
 from harbor_research_runner.evidence_bundle.secret_scan import key_values, scan
 from harbor_research_runner.evidence_bundle.trials import (
@@ -70,7 +71,9 @@ def _gzip(data: bytes) -> bytes:
 def _planned_slots(metadata: dict, rows: list) -> list[tuple[str, str]]:
     slots = {
         (task["name"], arm["label"])
-        for task in metadata.get("task_set", {}).get("tasks", [])
+        for task in metadata.get("task_set", defaults.metadata_task_set()).get(
+            "tasks", defaults.metadata_tasks()
+        )
         for arm in metadata["arms"]
     }
     slots.update((row.task, row.arm) for row in rows if row.location != "canary-job")

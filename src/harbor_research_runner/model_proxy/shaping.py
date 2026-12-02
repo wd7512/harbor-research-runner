@@ -1,3 +1,5 @@
+from harbor_research_runner import defaults
+
 _MAX_TOKEN_FIELDS = ("max_tokens", "max_completion_tokens", "max_output_tokens")
 
 
@@ -6,7 +8,7 @@ def request_keys_to_drop(body: dict, card: dict) -> list[str]:
     request = card.get("request")
     if not isinstance(request, dict):
         return []
-    keys = request.get("drop_request_keys", [])
+    keys = request.get("drop_request_keys", defaults.PROXY_DROP_REQUEST_KEYS)
     if not isinstance(keys, list):
         return []
     return [key for key in keys if isinstance(key, str) and key in body]
@@ -29,7 +31,7 @@ def shape_request(body: dict, card: dict) -> dict:
             if isinstance(value, int) and not isinstance(value, bool) and value > cap:
                 shaped[key] = cap
 
-    drop_fields = request.get("drop_message_fields", [])
+    drop_fields = request.get("drop_message_fields", defaults.PROXY_DROP_MESSAGE_FIELDS)
     messages = shaped.get("messages")
     if isinstance(drop_fields, list) and drop_fields and isinstance(messages, list):
         shaped["messages"] = [
