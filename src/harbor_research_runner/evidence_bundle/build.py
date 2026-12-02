@@ -71,8 +71,8 @@ def _gzip(data: bytes) -> bytes:
 def _planned_slots(metadata: dict, rows: list) -> list[tuple[str, str]]:
     slots = {
         (task["name"], arm["label"])
-        for task in metadata.get("task_set", dict(defaults.EVIDENCE_TASK_SET)).get(
-            "tasks", defaults.EVIDENCE_TASKS
+        for task in metadata.get("task_set", defaults.metadata_task_set()).get(
+            "tasks", defaults.metadata_tasks()
         )
         for arm in metadata["arms"]
     }

@@ -56,7 +56,7 @@ class Limits:
         values = cast(
             Any,
             {
-                "max_set_asides_per_slot": defaults.run_max_set_asides(repetitions),
+                "max_set_asides_per_slot": defaults.job_max_set_asides_per_slot(repetitions),
                 "verifier_timeout_multiplier": verifier_timeout_multiplier,
                 **overrides,
             },

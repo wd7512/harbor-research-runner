@@ -163,7 +163,7 @@ def _task_source(value: object) -> TaskSource:
                 )
     lists: dict[str, tuple[str, ...]] = {}
     for key in ("include", "exclude"):
-        raw = data.get(key, list(defaults.JOB_INCLUDE))
+        raw = data.get(key, defaults.job_task_names())
         if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
             raise JobFileError(f"tasks.{key} must be a list of strings")
         lists[key] = tuple(raw)

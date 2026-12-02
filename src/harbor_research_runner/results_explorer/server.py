@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler
 from importlib.resources import files
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from harbor_research_runner import defaults
 from harbor_research_runner.local_http import LocalHTTPServer
 from harbor_research_runner.records.trials import TrialRow
 from harbor_research_runner.results_explorer.loader import EvidenceStore
@@ -51,7 +52,7 @@ class _Handler(BaseHTTPRequestHandler):
                 return
             if segments == ["api", "compare"]:
                 query = parse_qs(parts.query)
-                runs = query.get("run", [])
+                runs = query.get("run", defaults.EXPLORER_RUNS)
                 if len(runs) != 2:
                     self._json(400, {"error": "compare needs exactly two run parameters"})
                     return
@@ -61,7 +62,7 @@ class _Handler(BaseHTTPRequestHandler):
                         runs,
                         query["a"][0],
                         query["b"][0],
-                        query.get("view", ["final"])[0],
+                        query.get("view", defaults.EXPLORER_VIEW)[0],
                     ),
                 )
                 return
@@ -72,14 +73,14 @@ class _Handler(BaseHTTPRequestHandler):
                     return
                 if segments == ["api", "evidence", run_id, "trials"]:
                     query = parse_qs(parts.query)
-                    raw_valid = query.get("valid", [None])[0]
+                    raw_valid = query.get("valid", defaults.EXPLORER_UNSET_PARAMETER)[0]
                     valid = None if raw_valid is None else raw_valid.lower() == "true"
                     self._json(
                         200,
                         self.server.store.trials(
                             run_id,
-                            query.get("arm", [None])[0],
-                            query.get("task", [None])[0],
+                            query.get("arm", defaults.EXPLORER_UNSET_PARAMETER)[0],
+                            query.get("task", defaults.EXPLORER_UNSET_PARAMETER)[0],
                             valid,
                         ),
                     )

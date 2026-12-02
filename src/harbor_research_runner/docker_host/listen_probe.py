@@ -31,6 +31,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from types import TracebackType
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host.proxy_socket import RELAY_SERVICE
 
 logger = logging.getLogger(__name__)
@@ -197,7 +198,7 @@ class ListenProbe:
         with self._lock:
             out: dict[str, frozenset[int] | None] = {}
             for key, containers in self._containers.items():
-                ports = frozenset(self._ports.get(key, set()))
+                ports = frozenset(self._ports.get(key, defaults.DOCKER_LISTENING_PORTS))
                 if ports or containers <= self._inspected:
                     out[key] = ports
                 else:

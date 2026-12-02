@@ -420,7 +420,7 @@ class RunPlugin(BaseJobPlugin):
             task_data = tomllib.loads(path.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError) as exc:
             raise HarborFolderError(f"cannot read task memory for {label!r}: {exc}") from exc
-        environment = task_data.get("environment", dict(defaults.HARBOR_ENVIRONMENT))
+        environment = task_data.get("environment", defaults.task_environment())
         memory_mb = environment.get("memory_mb") if isinstance(environment, dict) else None
         if isinstance(memory_mb, bool) or not isinstance(memory_mb, int) or memory_mb < 0:
             raise HarborFolderError(

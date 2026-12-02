@@ -146,8 +146,9 @@ class _IdentityAdapter(UpstreamAdapter):
         if not isinstance(payload, dict):
             raise UpstreamDecodeError("upstream body is not a JSON object")
         served_model = payload.get("model")
-        if isinstance(payload.get("response"), dict):
-            served_model = payload["response"].get("model", served_model)
+        response = payload.get("response")
+        if isinstance(response, dict) and "model" in response:
+            served_model = response["model"]
         completion_chars = (
             chat_completion_chars(payload)
             if self._api == "chat"

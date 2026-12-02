@@ -65,7 +65,9 @@ def _deadline_timestamp(value: str | None) -> float | None:
 
 def _loopback_for(host: str) -> str:
     """The address to reach a proxy bound to host from the same machine."""
-    return {"0.0.0.0": "127.0.0.1", "::": "::1", "": "127.0.0.1"}.get(host, host)
+    if host == "::":
+        return "::1"
+    return "127.0.0.1" if host in {"0.0.0.0", ""} else host
 
 
 def _proxy_route(session: RunSession) -> dict | None:

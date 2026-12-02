@@ -85,7 +85,7 @@ def task_arches(
             task_data = tomllib.loads(task_toml)
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"task {name!r} has invalid task.toml: {exc}") from exc
-        environment = task_data.get("environment", dict(defaults.RUN_ENVIRONMENT))
+        environment = task_data.get("environment", defaults.task_environment())
         if not isinstance(environment, dict):
             raise ValueError(f"task {name!r} has invalid [environment] in task.toml")
         image = environment.get("docker_image")
@@ -117,7 +117,7 @@ def task_memories(
             task_data = tomllib.loads(task_toml)
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"task {name!r} has invalid task.toml: {exc}") from exc
-        environment = task_data.get("environment", dict(defaults.RUN_ENVIRONMENT))
+        environment = task_data.get("environment", defaults.task_environment())
         if not isinstance(environment, dict):
             raise ValueError(f"task {name!r} has invalid [environment] in task.toml")
         memory = environment.get("memory_mb")

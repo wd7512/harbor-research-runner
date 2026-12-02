@@ -340,10 +340,10 @@ def verify(bundle_dir: Path) -> list[Problem]:
         if row.get("location") == "set-aside-trials" and row.get("valid") is not False:
             _problem(problems, "locations", trial, False, row.get("valid"))
 
-    task_set = metadata.get("task_set", dict(defaults.EVIDENCE_TASK_SET)).get(
-        "tasks", list(defaults.EVIDENCE_TASKS)
+    task_set = metadata.get("task_set", defaults.metadata_task_set()).get(
+        "tasks", defaults.metadata_tasks()
     )
-    arms = metadata.get("arms", defaults.EVIDENCE_ARMS)
+    arms = metadata.get("arms", defaults.metadata_arms())
     task_names = {task["name"] for task in task_set}
     arm_names = {arm["label"] for arm in arms}
     if not task_set:
@@ -416,10 +416,8 @@ def verify(bundle_dir: Path) -> list[Problem]:
         if event.get("exit_code") == 0 and slots_incomplete != 0:
             _problem(problems, "finish_agreement", "finish.exit_code", 0, slots_incomplete)
 
-    limits = metadata.get("limits", dict(defaults.EVIDENCE_LIMITS))
-    cap = limits.get(
-        "max_set_asides_per_slot", defaults.evidence_max_set_asides_per_slot(repetitions)
-    )
+    limits = metadata.get("limits", defaults.metadata_limits())
+    cap = limits.get("max_set_asides_per_slot", defaults.job_max_set_asides_per_slot(repetitions))
     set_aside_counts: Counter[tuple[str, str]] = Counter()
     for event in events:
         if event.get("type") != "set_aside" or event.get("reason") in CAP_EXEMPT_REASONS:

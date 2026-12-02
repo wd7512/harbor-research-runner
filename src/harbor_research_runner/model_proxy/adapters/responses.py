@@ -524,7 +524,7 @@ class ResponsesStreamTranslator(StreamTranslator):
         index = self._ordinal(self._upstream_index(obj))
         self._streamed_tool_args[index] = True
         self._completion_chars += responses_delta_chars(obj)
-        fn = self._functions.get(index, dict(defaults.PROXY_FUNCTION_STATE))
+        fn = self._functions.get(index, defaults.proxy_function_state())
         return [
             self._chunk(
                 {

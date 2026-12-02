@@ -25,8 +25,8 @@ def memory_watch_stats(
                 continue
         key = (location, trial)
         limit_mb = row.get("limit_mb")
-        if declared:
-            limit_mb = row.get("declared_limit_mb", limit_mb)
+        if declared and "declared_limit_mb" in row:
+            limit_mb = row["declared_limit_mb"]
         if isinstance(limit_mb, int) or limit_mb is None:
             limits[key] = limit_mb
         if row.get("type") != "sample":

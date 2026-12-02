@@ -40,12 +40,10 @@ def _timestamp(value: float) -> str:
 
 
 def _task_source(metadata: dict) -> str:
-    source = metadata.get("job", dict(defaults.EVIDENCE_JOB)).get("tasks")
+    source = metadata.get("job", defaults.metadata_job()).get("tasks")
     if isinstance(source, dict) and source:
         return json.dumps(source, sort_keys=True, separators=(",", ":"))
-    return metadata.get("task_set", dict(defaults.EVIDENCE_TASK_SET)).get(
-        "ref", defaults.EVIDENCE_REF
-    )
+    return metadata.get("task_set", defaults.metadata_task_set()).get("ref", defaults.EVIDENCE_REF)
 
 
 def _number(value: float | int | None, precision: int = 2) -> str:
@@ -72,8 +70,8 @@ def render_report(
     arms = [arm["label"] for arm in metadata["arms"]]
     task_names = sorted({task for task, _arm in planned_slots})
     excluded_tasks = machine_check.excluded_tasks()
-    host = metadata.get("host", dict(defaults.EVIDENCE_HOST))
-    host_profile = host.get("host_profile", dict(defaults.EVIDENCE_HOST_PROFILE))
+    host = metadata.get("host", defaults.metadata_host())
+    host_profile = host.get("host_profile", defaults.metadata_host_profile())
     machine = (
         ", ".join(
             value

@@ -299,9 +299,9 @@ def _build_snapshot(
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
         multiplier = (
-            lock.get("timeout_multiplier", defaults.RUN_TIMEOUT_MULTIPLIER)
+            lock.get("timeout_multiplier", defaults.HARBOR_TIMEOUT_MULTIPLIER)
             if isinstance(lock, dict)
-            else defaults.RUN_TIMEOUT_MULTIPLIER
+            else defaults.HARBOR_TIMEOUT_MULTIPLIER
         )
         if isinstance(multiplier, (int, float)) and not isinstance(multiplier, bool):
             timeout_multiplier = max(timeout_multiplier, float(multiplier))
