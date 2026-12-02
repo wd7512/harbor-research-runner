@@ -511,11 +511,16 @@ def test_run_job_records_nonzero_canary_exit_and_stops_services(
     assert metadata["arms"][0]["image_ref"] == "hrr/fake:test"
     assert metadata["arms"][0]["image_digest"] == "sha256:" + "0" * 64
     assert metadata["task_set"]["ref"] == "bench/tasks"
-    assert (result.run_dir / "compose-host-network.yaml").is_file()
-    compose = yaml.safe_load(
-        (result.run_dir / "compose-host-network.yaml").read_text(encoding="utf-8")
+    environment = canary_config["environment"]
+    assert environment["import_path"] == (
+        "harbor_research_runner.harbor_adapter.plugin:RunDockerEnvironment"
     )
-    assert compose["services"]["main"]["network_mode"] == "host"
+    assert environment["kwargs"]["host_network"] is True
+    assert environment["kwargs"]["proxy_container_host"] == "127.0.0.1"
+    assert environment["kwargs"]["proxy_port"] == port
+    socket_dir = Path(environment["kwargs"]["proxy_socket_dir"])
+    assert socket_dir.name.startswith("hrr-proxy-")
+    assert not socket_dir.exists()
     _assert_proxy_stopped(port)
 
 

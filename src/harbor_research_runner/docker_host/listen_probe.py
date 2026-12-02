@@ -31,6 +31,8 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from types import TracebackType
 
+from harbor_research_runner.docker_host.proxy_socket import RELAY_SERVICE
+
 logger = logging.getLogger(__name__)
 
 PROBE_INTERVAL_S = 1.0
@@ -132,7 +134,8 @@ class ListenProbe:
                 "--filter",
                 "label=com.docker.compose.project",
                 "--format",
-                '{{.ID}}\t{{.Label "com.docker.compose.project"}}',
+                '{{.ID}}\t{{.Label "com.docker.compose.project"}}'
+                '\t{{.Label "com.docker.compose.service"}}',
             ],
             capture_output=True,
             text=True,
@@ -142,8 +145,11 @@ class ListenProbe:
             return
         targets: list[tuple[str, str]] = []
         for line in listed.stdout.splitlines():
-            container, _, project = line.partition("\t")
+            container, _, rest = line.partition("\t")
+            project, _, service = rest.partition("\t")
             if not container or not project.endswith(_COMPOSE_SUFFIX):
+                continue
+            if service == RELAY_SERVICE:  # HRR's proxy relay listens; the task does not
                 continue
             key = project[: -len(_COMPOSE_SUFFIX)]
             with self._lock:

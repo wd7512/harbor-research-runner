@@ -8,6 +8,7 @@ from harbor.models.job.config import JobConfig
 from harbor.models.trial.config import ResourceMode
 
 from harbor_research_runner.harbor_adapter.commands import (
+    MEMORY_ENVIRONMENT,
     apply_host_policy,
     job_config,
     machine_check_command,
@@ -149,6 +150,9 @@ def test_job_config_places_git_tasks_under_the_source_path():
     ]
 
 
+PROXY_ROUTE = {"socket_dir": "/tmp/hrr-proxy-x", "container_host": "10.0.2.2", "port": 8766}
+
+
 def test_job_config_uses_the_given_job_name():
     job = make_job(TaskSource("dataset", "org/dataset", None, None, None, (), ()))
 
@@ -163,7 +167,6 @@ def test_memory_policy_is_ignored_only_when_host_has_no_memory_cap():
         {"job_name": "harbor-job"},
         {"memory_cap": "none", "container_network": "bridge"},
         "prebuilt",
-        Path("unused.yaml"),
     )
 
     environment = JobConfig.model_validate(config).environment
@@ -176,7 +179,6 @@ def test_kernel_memory_policy_uses_default_multiplier_with_harbor_auto_enforceme
         {"job_name": "harbor-job"},
         {"memory_cap": "kernel", "container_network": "bridge"},
         "prebuilt",
-        Path("unused.yaml"),
     )
 
     environment = JobConfig.model_validate(config).environment
@@ -192,7 +194,6 @@ def test_kernel_memory_policy_installs_scaled_docker_environment_only_when_reque
         {"job_name": "harbor-job", "environment": {"kwargs": {"keep_containers": True}}},
         {"memory_cap": "kernel", "container_network": "bridge"},
         "prebuilt",
-        Path("unused.yaml"),
         memory_kill_multiplier=1.5,
     )
 
@@ -210,20 +211,27 @@ def test_apply_environment_policy_round_trips_native_build_and_host_network(tmp_
         "canary": canary_job_config(job, agents(), 1.0),
         "machine-check": oracle_job_config(job, ["task-a"], "oracle", "harbor-job"),
     }
-    compose_path = tmp_path / "compose-host-network.yaml"
 
     for name, config in configs.items():
         apply_host_policy(
             config,
             {"memory_cap": "kernel", "container_network": "host"},
             "build",
-            compose_path,
+            proxy_route=PROXY_ROUTE,
         )
         path = tmp_path / f"{name}.yaml"
         write_job_config(path, config)
         parsed = JobConfig.model_validate(yaml.safe_load(path.read_text(encoding="utf-8")))
         assert parsed.environment.force_build is True
-        assert parsed.environment.extra_docker_compose == [compose_path]
+        assert parsed.environment.extra_docker_compose == []
+        assert parsed.environment.import_path == MEMORY_ENVIRONMENT
+        assert parsed.environment.kwargs == {
+            "memory_multiplier": 1.0,
+            "host_network": True,
+            "proxy_socket_dir": "/tmp/hrr-proxy-x",
+            "proxy_container_host": "10.0.2.2",
+            "proxy_port": 8766,
+        }
 
 
 def test_apply_environment_policy_leaves_prebuilt_bridge_config_unmodified(tmp_path: Path):
@@ -239,7 +247,6 @@ def test_apply_environment_policy_leaves_prebuilt_bridge_config_unmodified(tmp_p
             config,
             {"memory_cap": "kernel", "container_network": "bridge"},
             "prebuilt",
-            tmp_path / "unused.yaml",
         )
         path = tmp_path / f"job-{index}.yaml"
         write_job_config(path, config)
@@ -438,25 +445,25 @@ def test_resume_command_keeps_custom_job_name_and_paths_with_spaces(tmp_path: Pa
     ]
 
 
-@pytest.mark.parametrize(
-    ("images", "expected_main"),
-    [
-        ("build", {"network_mode": "host", "build": {"network": "host"}}),
-        ("prebuilt", {"network_mode": "host"}),
-    ],
-)
-def test_host_network_overlay_builds_on_the_host_network_only_when_building(
-    tmp_path: Path, images: str, expected_main: dict
-):
-    overlay = tmp_path / "compose-host-network.yaml"
-
-    apply_host_policy(
+def test_host_network_without_a_memory_cap_still_installs_the_hrr_environment():
+    config = apply_host_policy(
         {"job_name": "harbor-job"},
         {"memory_cap": "none", "container_network": "host"},
-        images,
-        overlay,
+        "prebuilt",
+        proxy_route=PROXY_ROUTE,
     )
 
-    assert yaml.safe_load(overlay.read_text(encoding="utf-8")) == {
-        "services": {"main": expected_main}
-    }
+    environment = JobConfig.model_validate(config).environment
+    assert environment.import_path == MEMORY_ENVIRONMENT
+    assert "memory_multiplier" not in environment.kwargs
+    assert environment.kwargs["host_network"] is True
+    assert environment.memory_enforcement_policy == ResourceMode.IGNORE
+
+
+def test_host_network_requires_a_proxy_route():
+    with pytest.raises(ValueError, match="proxy route"):
+        apply_host_policy(
+            {"job_name": "harbor-job"},
+            {"memory_cap": "none", "container_network": "host"},
+            "prebuilt",
+        )
