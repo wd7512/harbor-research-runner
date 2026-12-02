@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host import cleanup
 from harbor_research_runner.docker_host.listen_probe import ListenProbe
 from harbor_research_runner.harbor_adapter import job_folder
@@ -68,8 +69,13 @@ def task_arches(
     docker_host_arch: str,
     image_arch: Callable[[str], str] = local_image_arch,
     images: str = "prebuilt",
-) -> dict[str, str]:
-    arches: dict[str, str] = {}
+) -> dict[str, str | None]:
+    """Each task's image architecture; None when its image is not on this host.
+
+    A task whose environment never started has no local image. Its row then carries the
+    setup error, and a task that did run with no inspectable image is refused later.
+    """
+    arches: dict[str, str | None] = {}
     for name in digests:
         try:
             task_toml = task_toml_texts[name]
@@ -79,7 +85,7 @@ def task_arches(
             task_data = tomllib.loads(task_toml)
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"task {name!r} has invalid task.toml: {exc}") from exc
-        environment = task_data.get("environment", {})
+        environment = task_data.get("environment", defaults.task_environment())
         if not isinstance(environment, dict):
             raise ValueError(f"task {name!r} has invalid [environment] in task.toml")
         image = environment.get("docker_image")
@@ -91,9 +97,10 @@ def task_arches(
         try:
             arches[name] = image_arch(image)
         except Exception as exc:
-            raise ValueError(
-                f"could not determine architecture for task {name!r} image {image!r}: {exc}"
-            ) from exc
+            logger.warning(
+                "could not determine architecture for task %s image %s: %s", name, image, exc
+            )
+            arches[name] = None
     return arches
 
 
@@ -110,7 +117,7 @@ def task_memories(
             task_data = tomllib.loads(task_toml)
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"task {name!r} has invalid task.toml: {exc}") from exc
-        environment = task_data.get("environment", {})
+        environment = task_data.get("environment", defaults.task_environment())
         if not isinstance(environment, dict):
             raise ValueError(f"task {name!r} has invalid [environment] in task.toml")
         memory = environment.get("memory_mb")
@@ -125,6 +132,14 @@ def _listen_ports(
 ) -> list[int] | None:
     ports = listeners.get(cleanup.compose_project_name(trial_dir.name))
     return sorted(ports) if ports is not None else None
+
+
+def _proxy_route(job: Job, check_dir: Path) -> dict:
+    """The oracle never calls the model, so the socket folder stays empty; the relay still
+    starts, so the check exercises the same container networking as a run."""
+    socket_dir = check_dir / "proxy-socket"
+    socket_dir.mkdir(exist_ok=True)
+    return {"socket_dir": socket_dir, "container_host": job.container_host, "port": job.proxy_port}
 
 
 def run_machine_check(
@@ -173,8 +188,8 @@ def _run_machine_check_in_directory(
         oracle_config,
         profile,
         job.tasks.images,
-        check_dir / "compose-host-network.yaml",
         memory_kill_multiplier=limits.memory_kill_multiplier,
+        proxy_route=_proxy_route(job, check_dir),
     )
     write_job_config(check_dir / oracle_config_name, oracle_config)
     command = machine_check_command(check_dir, oracle_name, oracle_config_name)
@@ -213,8 +228,8 @@ def _run_machine_check_in_directory(
             config,
             profile,
             job.tasks.images,
-            check_dir / "compose-host-network.yaml",
             memory_kill_multiplier=limits.memory_kill_multiplier,
+            proxy_route=_proxy_route(job, check_dir),
         )
         write_job_config(check_dir / nop_config_name, config)
         command = machine_check_command(check_dir, nop_name, nop_config_name)
@@ -255,6 +270,8 @@ def _run_machine_check_in_directory(
             and verifier_start is not None
             and verifier_finish is not None
         ):
+            if row["arch"] is None:
+                raise ValueError(f"could not determine architecture for task {name!r}, which ran")
             row |= {
                 "oracle_reward": facts.reward,
                 "agent_s": agent_finish - agent_start,
@@ -262,16 +279,22 @@ def _run_machine_check_in_directory(
                 "nothing_reward": nothing_rewards.get(name),
                 "setup_error": None,
             }
-        elif (
-            facts.exception_type is not None
-            and job_folder.failed_phase(facts) == "environment_setup"
-        ):
+        elif facts.exception_type is not None and (phase := job_folder.failed_phase(facts)) in {
+            "environment_setup",
+            "verifier",
+        }:
+            # The task's environment could not start, or its verifier could not run (for
+            # example a separate verifier environment that could not start): the task cannot
+            # be scored here, so it is excluded with the error and the other tasks' results are
+            # kept. An oracle that fails during the agent phase still fails the check.
             message = job_folder.exception_message(oracle_trial_dirs[name])
             first_line = message.splitlines()[0] if message else ""
             first_sentence = first_line.split(". ", 1)[0].rstrip(".")
+            where = "" if phase == "environment_setup" else f"{phase}: "
             logger.warning(
-                "task %s was excluded after environment setup failed with %s",
+                "task %s was excluded after %s failed with %s",
                 name,
+                "environment setup" if phase == "environment_setup" else phase,
                 facts.exception_type,
             )
             row |= {
@@ -279,7 +302,8 @@ def _run_machine_check_in_directory(
                 "agent_s": None,
                 "verifier_s": None,
                 "nothing_reward": None,
-                "setup_error": (
+                "setup_error": where
+                + (
                     f"{facts.exception_type}: {first_sentence}."
                     if first_sentence
                     else facts.exception_type
@@ -304,7 +328,11 @@ def _run_machine_check_in_directory(
     if job.tasks.images == "prebuilt":
         included_set = set(included)
         for task in tasks:
-            if task["name"] not in included_set and task["arch"] != docker_host_arch:
+            if (
+                task["name"] not in included_set
+                and task["arch"] is not None
+                and task["arch"] != docker_host_arch
+            ):
                 logger.warning(
                     "task %s was excluded: image architecture %s differs from Docker host "
                     "architecture %s; set tasks.images: build if this host cannot emulate %s",

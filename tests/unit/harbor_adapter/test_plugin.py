@@ -5,16 +5,22 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+import yaml
+from harbor.environments.docker.docker import DockerEnvironment
 from harbor.environments.factory import EnvironmentFactory
 from harbor.models.task.config import EnvironmentConfig as TaskEnvironmentConfig
+from harbor.models.task.config import NetworkMode, NetworkPolicy
 from harbor.models.trial.config import EnvironmentConfig as TrialEnvironmentConfig
 from harbor.models.trial.paths import TrialPaths
 from harbor.trial.hooks import TrialEvent
 
 from harbor_research_runner.harbor_adapter.plugin import (
+    PROXY_RELAY_IMAGE,
+    PROXY_RELAY_SERVICE,
     RunDockerEnvironment,
     RunPlugin,
     StopLaunchingGate,
+    proxy_relay_service,
 )
 from harbor_research_runner.records.limits import Limits
 from harbor_research_runner.records.proxy_control import ProxyConfig
@@ -209,3 +215,152 @@ def test_stop_launching_gate_waits_after_deadline() -> None:
             await gate.wait_until_open(trial="trial", task="task")
 
     asyncio.run(run())
+
+
+_ROUTE = {
+    "proxy_socket_dir": "/tmp/hrr-proxy-x",
+    "proxy_container_host": "10.0.2.2",
+    "proxy_port": 8766,
+}
+_PUBLIC = NetworkPolicy(network_mode=NetworkMode.PUBLIC)
+_OFFLINE = NetworkPolicy(network_mode=NetworkMode.NO_NETWORK)
+
+
+def _host_environment(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    session_id: str = "trial__env",
+    baseline: NetworkPolicy = _PUBLIC,
+    phases: tuple[NetworkPolicy, ...] = (),
+    docker_image: str | None = "python:3.12-slim",
+) -> RunDockerEnvironment:
+    monkeypatch.setattr(
+        DockerEnvironment, "_egress_control_kernel_support", classmethod(lambda cls: True)
+    )
+    environment = EnvironmentFactory.create_environment_from_config(
+        TrialEnvironmentConfig(
+            import_path="harbor_research_runner.harbor_adapter.plugin:RunDockerEnvironment",
+            kwargs={"host_network": True, **_ROUTE},
+        ),
+        environment_dir=tmp_path,
+        environment_name="task-a",
+        session_id=session_id,
+        trial_paths=TrialPaths(tmp_path / "trial"),
+        task_env_config=TaskEnvironmentConfig(docker_image=docker_image),
+        network_policy=baseline,
+        phase_network_policies=list(phases),
+    )
+    assert isinstance(environment, RunDockerEnvironment)
+    return environment
+
+
+def _started_overlay(
+    environment: RunDockerEnvironment, monkeypatch: pytest.MonkeyPatch, *, force_build=False
+) -> dict:
+    async def started(self, force_build: bool) -> None:
+        del self, force_build
+
+    monkeypatch.setattr(DockerEnvironment, "start", started)
+    asyncio.run(environment.start(force_build))
+    overlay = environment._docker_compose_paths[-1]
+    assert overlay.name == "docker-compose-hrr-network.yaml"
+    return yaml.safe_load(overlay.read_text(encoding="utf-8"))
+
+
+def test_host_network_public_task_runs_on_the_host_network(tmp_path, monkeypatch):
+    environment = _host_environment(tmp_path, monkeypatch)
+
+    assert _started_overlay(environment, monkeypatch) == {
+        "services": {"main": {"network_mode": "host"}}
+    }
+    assert environment._enable_egress_control is False
+
+
+def test_host_network_builds_on_the_host_network_only_when_building(tmp_path, monkeypatch):
+    (tmp_path / "Dockerfile").write_text("FROM scratch\n", encoding="utf-8")
+    environment = _host_environment(tmp_path, monkeypatch, docker_image=None)
+
+    assert _started_overlay(environment, monkeypatch, force_build=True) == {
+        "services": {"main": {"network_mode": "host", "build": {"network": "host"}}}
+    }
+
+
+def test_host_network_offline_agent_reaches_only_the_proxy_relay(tmp_path, monkeypatch):
+    environment = _host_environment(tmp_path, monkeypatch, phases=(_OFFLINE, _OFFLINE))
+
+    overlay = _started_overlay(environment, monkeypatch)
+
+    assert overlay["services"]["main"] == {
+        "network_mode": f"service:{PROXY_RELAY_SERVICE}",
+        "depends_on": {PROXY_RELAY_SERVICE: {"condition": "service_started"}},
+    }
+    relay = overlay["services"][PROXY_RELAY_SERVICE]
+    assert relay["image"] == PROXY_RELAY_IMAGE
+    assert relay["network_mode"] == "none"
+    assert relay["volumes"] == ["/tmp/hrr-proxy-x:/run/hrr-proxy"]
+    assert relay["entrypoint"] == [
+        "sh",
+        "-c",
+        "ip addr add 10.0.2.2/32 dev lo && exec socat "
+        "TCP-LISTEN:8766,bind=10.0.2.2,fork,reuseaddr UNIX-CONNECT:/run/hrr-proxy/proxy.sock",
+    ]
+    assert environment.capabilities.disable_internet is True
+
+
+def test_proxy_relay_on_a_loopback_address_adds_no_address():
+    relay = proxy_relay_service(socket_dir="/s", container_host="127.0.0.1", port=9)
+
+    assert relay["entrypoint"][2].startswith("exec socat TCP-LISTEN:9,bind=127.0.0.1,")
+
+
+def test_host_network_offline_verifier_environment_has_no_network(tmp_path, monkeypatch):
+    environment = _host_environment(
+        tmp_path, monkeypatch, session_id="trial__verifier__main", baseline=_OFFLINE
+    )
+
+    assert _started_overlay(environment, monkeypatch) == {
+        "services": {"main": {"network_mode": "none"}}
+    }
+
+
+def test_host_network_keeps_the_strictest_mode_across_phase_switches(tmp_path, monkeypatch):
+    environment = _host_environment(tmp_path, monkeypatch, phases=(_OFFLINE,))
+    _started_overlay(environment, monkeypatch)
+
+    asyncio.run(environment.set_network_policy(_OFFLINE))
+    asyncio.run(environment.set_network_policy(_PUBLIC))
+
+    assert environment._enable_egress_control is False
+
+
+def test_host_network_refuses_an_allowlist_before_starting(tmp_path, monkeypatch):
+    allowlist = NetworkPolicy(network_mode=NetworkMode.ALLOWLIST, allowed_hosts=["example.com"])
+    environment = _host_environment(tmp_path, monkeypatch, phases=(allowlist,))
+
+    with pytest.raises(RuntimeError, match="task 'task-a': .*allowlist"):
+        asyncio.run(environment.start(False))
+
+
+def test_bridge_engine_keeps_harbor_network_enforcement(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        DockerEnvironment, "_egress_control_kernel_support", classmethod(lambda cls: True)
+    )
+    environment = EnvironmentFactory.create_environment_from_config(
+        TrialEnvironmentConfig(
+            import_path="harbor_research_runner.harbor_adapter.plugin:RunDockerEnvironment",
+            kwargs={"memory_multiplier": 1.0},
+        ),
+        environment_dir=tmp_path,
+        environment_name="task-a",
+        session_id="trial__env",
+        trial_paths=TrialPaths(tmp_path / "trial"),
+        task_env_config=TaskEnvironmentConfig(docker_image="python:3.12-slim"),
+        network_policy=_PUBLIC,
+        phase_network_policies=[_OFFLINE],
+    )
+
+    assert environment._enable_egress_control is True
+    assert not any(
+        path.name == "docker-compose-hrr-network.yaml" for path in environment._docker_compose_paths
+    )

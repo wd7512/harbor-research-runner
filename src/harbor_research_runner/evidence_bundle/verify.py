@@ -3,9 +3,11 @@ from __future__ import annotations
 import gzip
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.records.jsonl import ReadResult, bad_line_time_spans, read_rows
 from harbor_research_runner.records.manifest import verify_manifest
 from harbor_research_runner.records.run_events import final_verdicts, telemetry_finished
@@ -217,7 +219,7 @@ def verify(bundle_dir: Path) -> list[Problem]:
     resource_rows, resource_bad_lines, resource_torn_last_line = (
         _resource_rows(resource_data) if resource_data is not None else ([], [], False)
     )
-    sampler_interval_s = metadata.get("sampler_interval_s", 10.0)
+    sampler_interval_s = metadata.get("sampler_interval_s", defaults.EVIDENCE_SAMPLER_INTERVAL_S)
     if (
         isinstance(sampler_interval_s, bool)
         or not isinstance(sampler_interval_s, (int, float))
@@ -266,7 +268,7 @@ def verify(bundle_dir: Path) -> list[Problem]:
     for trial, rows in by_trial.items():
         if len(rows) != 1:
             _problem(problems, "trial_identity", trial, 1, len(rows))
-        matching = verdict_events.get(trial, [])
+        matching = verdict_events.get(trial, defaults.EVIDENCE_VERDICTS)
         if len(matching) != 1:
             _problem(problems, "trial_identity", trial, 1, len(matching))
         elif len(rows) == 1:
@@ -338,8 +340,10 @@ def verify(bundle_dir: Path) -> list[Problem]:
         if row.get("location") == "set-aside-trials" and row.get("valid") is not False:
             _problem(problems, "locations", trial, False, row.get("valid"))
 
-    task_set = metadata.get("task_set", {}).get("tasks", [])
-    arms = metadata.get("arms", [])
+    task_set = metadata.get("task_set", defaults.metadata_task_set()).get(
+        "tasks", defaults.metadata_tasks()
+    )
+    arms = metadata.get("arms", defaults.metadata_arms())
     task_names = {task["name"] for task in task_set}
     arm_names = {arm["label"] for arm in arms}
     if not task_set:
@@ -354,12 +358,12 @@ def verify(bundle_dir: Path) -> list[Problem]:
 
     repetitions = metadata["job"]["repetitions"]
     planned_slots = {(task["name"], arm["label"]) for task in task_set for arm in arms}
-    final_counts: dict[tuple[str, str], int] = {}
+    final_counts: Counter[tuple[str, str]] = Counter()
     for row in trials:
         if row.get("location") == "harbor-job" and row.get("valid") is True:
             slot = (row["task"], row["arm"])
-            final_counts[slot] = final_counts.get(slot, 0) + 1
-    slots_complete = sum(final_counts.get(slot, 0) >= repetitions for slot in planned_slots)
+            final_counts[slot] += 1
+    slots_complete = sum(final_counts[slot] >= repetitions for slot in planned_slots)
     slots_incomplete = len(planned_slots) - slots_complete
     non_canary = [row for row in trials if row.get("location") != "canary-job"]
     unmeasured = sum(row.get("measured") is False for row in non_canary)
@@ -412,14 +416,14 @@ def verify(bundle_dir: Path) -> list[Problem]:
         if event.get("exit_code") == 0 and slots_incomplete != 0:
             _problem(problems, "finish_agreement", "finish.exit_code", 0, slots_incomplete)
 
-    limits = metadata.get("limits", {})
-    cap = limits.get("max_set_asides_per_slot", 2 * repetitions)
-    set_aside_counts: dict[tuple[str, str], int] = {}
+    limits = metadata.get("limits", defaults.metadata_limits())
+    cap = limits.get("max_set_asides_per_slot", defaults.job_max_set_asides_per_slot(repetitions))
+    set_aside_counts: Counter[tuple[str, str]] = Counter()
     for event in events:
         if event.get("type") != "set_aside" or event.get("reason") in CAP_EXEMPT_REASONS:
             continue
         slot = (event["task"], event["arm"])
-        set_aside_counts[slot] = set_aside_counts.get(slot, 0) + 1
+        set_aside_counts[slot] += 1
     for slot, count in set_aside_counts.items():
         if count > cap:
             _problem(problems, "set_aside_cap", "/".join(slot), cap, count)
@@ -434,7 +438,7 @@ def verify(bundle_dir: Path) -> list[Problem]:
         samples.setdefault(sample["trial"], []).append(sample["used_mb"])
     memory_bad_spans = bad_line_time_spans(memory_rows_result, finished=finished)
     for row in trials:
-        values = samples.get(row["trial"], [])
+        values = samples.get(row["trial"], defaults.EVIDENCE_SAMPLES)
         damaged = _trial_window_overlaps(row, memory_bad_spans)
         if values or damaged:
             expected = None if damaged else max(values)
@@ -459,7 +463,7 @@ def verify(bundle_dir: Path) -> list[Problem]:
         if len(rows) != 1:
             continue
         row = rows[0]
-        requests = requests_by_trial.get(trial, [])
+        requests = requests_by_trial.get(trial, defaults.EVIDENCE_REQUESTS)
         completed = [request for request in requests if request.get("upstream_status") is not None]
         expected = {
             "requests": len(completed),

@@ -7,6 +7,8 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from harbor_research_runner import defaults
+
 _UNITS = {"B": 1 / 1024**2, "KiB": 1 / 1024, "MiB": 1.0, "GiB": 1024.0}
 _MEMORY = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(B|KiB|MiB|GiB)\s*/")
 
@@ -80,7 +82,7 @@ def proc_rss_mb(
 
 
 def compose_project_label(row: dict) -> str | None:
-    labels = row.get("Labels", "")
+    labels = row.get("Labels", defaults.DOCKER_LABELS)
     if isinstance(labels, dict):
         value = labels.get("com.docker.compose.project")
         return value if isinstance(value, str) else None
@@ -120,8 +122,10 @@ def docker_stats_memory(
                 values[str(row[key])] = used_mb
     result = {}
     for row in containers:
-        container_id = str(row.get("ID", ""))
-        name = str(row.get("Names", row.get("Name", ""))).lstrip("/")
+        container_id = str(row.get("ID", defaults.DOCKER_CONTAINER_ID))
+        name = str(
+            row["Names"] if "Names" in row else row.get("Name", defaults.DOCKER_CONTAINER_NAME)
+        ).lstrip("/")
         candidates = (container_id, container_id[:12], name)
         value = next((values[candidate] for candidate in candidates if candidate in values), None)
         if value is not None:

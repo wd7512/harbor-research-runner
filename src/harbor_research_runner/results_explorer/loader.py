@@ -8,6 +8,7 @@ from collections.abc import Sequence
 from dataclasses import asdict, replace
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.records.jsonl import read_rows
 from harbor_research_runner.records.manifest import verify_manifest
 from harbor_research_runner.records.trials import TrialRow
@@ -95,10 +96,13 @@ class EvidenceStore:
             result.append(
                 {
                     "run_id": bundle["manifest"].get("run_id"),
-                    "model": metadata.get("model_card", {}).get("id"),
-                    "arms": metadata.get("arms", []),
+                    "model": metadata.get("model_card", defaults.metadata_model_card()).get("id"),
+                    "arms": metadata.get("arms", defaults.metadata_arms()),
                     "tasks": [
-                        task["name"] for task in metadata.get("task_set", {}).get("tasks", [])
+                        task["name"]
+                        for task in metadata.get("task_set", defaults.metadata_task_set()).get(
+                            "tasks", defaults.metadata_tasks()
+                        )
                     ],
                     "created_t": metadata.get("created_t"),
                     "exit_code": finish.get("exit_code") if finish else None,
@@ -127,11 +131,13 @@ class EvidenceStore:
         metadata = bundle["metadata"]
         planned_slots = [
             (task["name"], arm["label"])
-            for task in metadata.get("task_set", {}).get("tasks", [])
-            for arm in metadata.get("arms", [])
+            for task in metadata.get("task_set", defaults.metadata_task_set()).get(
+                "tasks", defaults.metadata_tasks()
+            )
+            for arm in metadata.get("arms", defaults.metadata_arms())
         ]
         views = ("first_attempt", "final", "final_excluding_reruns")
-        arms = [arm["label"] for arm in metadata.get("arms", [])]
+        arms = [arm["label"] for arm in metadata.get("arms", defaults.metadata_arms())]
         return {
             "run_id": run_id,
             "rates": {
@@ -146,7 +152,13 @@ class EvidenceStore:
                 for view in views
             },
             "completeness": asdict(
-                completeness(rows, planned_slots, metadata.get("job", {}).get("repetitions", 1))
+                completeness(
+                    rows,
+                    planned_slots,
+                    metadata.get("job", defaults.metadata_job()).get(
+                        "repetitions", defaults.METADATA_REPETITIONS
+                    ),
+                )
             ),
             "labels_by_arm": {arm: label_counts(rows, arm) for arm in arms},
             "over_time": [asdict(bucket) for bucket in pass_rate_over_time(rows)],

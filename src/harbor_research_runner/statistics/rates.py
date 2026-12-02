@@ -1,6 +1,7 @@
 import math
 from dataclasses import dataclass
 
+from harbor_research_runner import defaults
 from harbor_research_runner.records.trials import TrialRow
 
 VIEWS = ("first_attempt", "final", "final_excluding_reruns")
@@ -125,7 +126,9 @@ def _bucket_over_time(
         counts[1] += 1
     count = bucket_count if bucket_count is not None else max(buckets, default=-1) + 1
     return [
-        _time_bucket(origin_t + index * bucket_s, *buckets.get(index, [0, 0]))
+        _time_bucket(
+            origin_t + index * bucket_s, *buckets.get(index, defaults.STATISTICS_BUCKET_COUNTS)
+        )
         for index in range(count)
     ]
 

@@ -4,16 +4,20 @@ import hashlib
 import logging
 import os
 import shlex
+import shutil
 import subprocess
+import tempfile
 import time
 import urllib.error
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from harbor_research_runner.docker_host import proxy_socket
 from harbor_research_runner.docker_host.profile import profile_differences
 from harbor_research_runner.harbor_adapter import commands, job_folder, set_aside
 from harbor_research_runner.harness.agents import agent_import_path, agent_settings
@@ -57,6 +61,23 @@ HOST_FIELDS = {
 
 def _deadline_timestamp(value: str | None) -> float | None:
     return None if value is None else datetime.fromisoformat(value).timestamp()
+
+
+def _loopback_for(host: str) -> str:
+    """The address to reach a proxy bound to host from the same machine."""
+    if host == "::":
+        return "::1"
+    return "127.0.0.1" if host in {"0.0.0.0", ""} else host
+
+
+def _proxy_route(session: RunSession) -> dict | None:
+    if session.proxy_socket_dir is None:
+        return None
+    return {
+        "socket_dir": session.proxy_socket_dir,
+        "container_host": session.job.container_host,
+        "port": session.job.proxy_port,
+    }
 
 
 def sampler_command(run_dir: Path, lifeline_fd: int) -> list[str]:
@@ -130,6 +151,8 @@ class RunSession:
         self._oom_watch: subprocess.Popen | None = None
         self._memory_watch: subprocess.Popen | None = None
         self._proxy: subprocess.Popen | None = None
+        self._proxy_socket: subprocess.Popen | None = None
+        self.proxy_socket_dir: Path | None = None
         self._lifeline_read_fd: int | None = None
         self._lifeline_write_fd: int | None = None
 
@@ -298,6 +321,27 @@ class RunSession:
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.STDOUT,
             )
+            if self.metadata.host["host_profile"]["container_network"] == "host":
+                # Short path: a Unix socket path is limited to about 100 bytes.
+                self.proxy_socket_dir = Path(tempfile.mkdtemp(prefix="hrr-proxy-"))
+                self._proxy_socket = process_group.spawn_group(
+                    commands.python_command(
+                        "-m",
+                        "harbor_research_runner.docker_host.proxy_socket",
+                        "--socket",
+                        str(self.proxy_socket_dir / proxy_socket.SOCKET_NAME),
+                        "--target-host",
+                        _loopback_for(self.job.proxy_host),
+                        "--target-port",
+                        str(self.job.proxy_port),
+                        "--lifeline-fd",
+                        str(read_fd),
+                    ),
+                    env=environment,
+                    pass_fds=(read_fd,),
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.STDOUT,
+                )
         except BaseException:
             self.stop_services()
             raise
@@ -321,12 +365,15 @@ class RunSession:
 
     def stop_services(self, *, grace_s: float = 15.0) -> None:
         try:
-            for name in ("_proxy", "_sampler", "_oom_watch", "_memory_watch"):
+            for name in ("_proxy", "_proxy_socket", "_sampler", "_oom_watch", "_memory_watch"):
                 process = getattr(self, name)
                 if process is not None and process.poll() is None:
                     process_group.stop_group(process, grace_s=grace_s)
                 setattr(self, name, None)
         finally:
+            if self.proxy_socket_dir is not None:
+                shutil.rmtree(self.proxy_socket_dir, ignore_errors=True)
+                self.proxy_socket_dir = None
             if self._lifeline_write_fd is not None:
                 os.close(self._lifeline_write_fd)
                 self._lifeline_write_fd = None
@@ -359,12 +406,12 @@ def slots_status(
     limits: Limits,
 ) -> SlotsStatus:
     verdicts = final_verdicts(verdict_events)
-    valid_counts: dict[tuple[str, str], int] = {}
-    set_aside_counts: dict[tuple[str, str], int] = {}
+    valid_counts: Counter[tuple[str, str]] = Counter()
+    set_aside_counts: Counter[tuple[str, str]] = Counter()
     for event in set_aside_events:
         if event.get("type") == "set_aside" and event.get("reason") not in CAP_EXEMPT_REASONS:
             slot = (event["task"], event["arm"])
-            set_aside_counts[slot] = set_aside_counts.get(slot, 0) + 1
+            set_aside_counts[slot] += 1
 
     to_set_aside: list[str] = []
     unmeasured_final: list[str] = []
@@ -374,16 +421,16 @@ def slots_status(
             continue
         slot = (event["task"], event["arm"])
         if event["valid"]:
-            valid_counts[slot] = valid_counts.get(slot, 0) + 1
+            valid_counts[slot] += 1
             if not event["measured"]:
                 unmeasured_final.append(trial)
         elif event.get("reason") in CAP_EXEMPT_REASONS:
             to_set_aside.append(trial)
-        elif set_aside_counts.get(slot, 0) < limits.max_set_asides_per_slot:
+        elif set_aside_counts[slot] < limits.max_set_asides_per_slot:
             to_set_aside.append(trial)
-            set_aside_counts[slot] = set_aside_counts.get(slot, 0) + 1
+            set_aside_counts[slot] += 1
 
-    complete = [slot for slot in planned if valid_counts.get(slot, 0) >= repetitions]
+    complete = [slot for slot in planned if valid_counts[slot] >= repetitions]
     complete_set = set(complete)
     return SlotsStatus(
         complete=complete,
@@ -450,8 +497,8 @@ def run_job(
             canary_config,
             profile,
             job.tasks.images,
-            session.run_dir / "compose-host-network.yaml",
             memory_kill_multiplier=session.limits.memory_kill_multiplier,
+            proxy_route=_proxy_route(session),
         )
         commands.write_job_config(session.run_dir / "canary-job-config.yaml", canary_config)
         canary_argv = commands.run_command(
@@ -480,8 +527,8 @@ def run_job(
             main_config,
             profile,
             job.tasks.images,
-            session.run_dir / "compose-host-network.yaml",
             memory_kill_multiplier=session.limits.memory_kill_multiplier,
+            proxy_route=_proxy_route(session),
         )
         commands.write_job_config(session.run_dir / "harbor-job-config.yaml", main_config)
         result = _pass_loop(session, planned_slots(job, task_names), deps, 0)
@@ -831,7 +878,8 @@ def _task_ref(job: Job) -> str:
         and job.tasks.git_url is not None
         and job.tasks.git_commit is not None
     ):
-        return f"{job.tasks.git_url}@{job.tasks.git_commit}"
+        path = f"#{job.tasks.git_path}" if job.tasks.git_path else ""
+        return f"{job.tasks.git_url}@{job.tasks.git_commit}{path}"
     raise ValueError("job task source is incomplete")
 
 

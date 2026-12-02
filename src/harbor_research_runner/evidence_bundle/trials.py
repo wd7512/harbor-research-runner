@@ -5,6 +5,7 @@ from dataclasses import replace
 from pathlib import Path
 from statistics import median
 
+from harbor_research_runner import defaults
 from harbor_research_runner.harbor_adapter.job_folder import (
     read_trial,
     read_trial_details,
@@ -51,13 +52,12 @@ def build_trial_rows(run_dir: Path) -> list[TrialRow]:
     memory_stats = memory_watch_stats(memory_rows, declared=True)
     machine_check = json.loads((run_dir / "machine-check.json").read_text(encoding="utf-8"))
     task_memory = {row["name"]: row.get("memory_mb") for row in machine_check["tasks"]}
-    sample_locations = {"set-aside-trials": "harbor-job"}
     candidates: list[tuple[TrialRow, float]] = []
     missing_verdicts: set[str] = set()
     for location in ("harbor-job", "set-aside-trials", "canary-job"):
         for trial_dir in trial_folders(run_dir / location):
             facts = read_trial(trial_dir)
-            sample_location = sample_locations.get(location, location)
+            sample_location = "harbor-job" if location == "set-aside-trials" else location
             verdict = verdicts.get(facts.trial)
             if verdict is None:
                 missing_verdicts.add(facts.trial)
@@ -97,7 +97,7 @@ def build_trial_rows(run_dir: Path) -> list[TrialRow]:
                 )
             )
             memory_peak, sampled_limit = memory_stats.get(
-                (sample_location, facts.trial), (None, None)
+                (sample_location, facts.trial), defaults.RECORDS_MEMORY_STATS
             )
             declared_limit = (
                 sampled_limit if sample_location == "canary-job" else task_memory.get(facts.task)
@@ -108,7 +108,7 @@ def build_trial_rows(run_dir: Path) -> list[TrialRow]:
                 arm=facts.arm,
                 harness=arm["harness"],
                 commit=arm["commit"],
-                prompting=arm.get("prompting", "direct"),
+                prompting=arm.get("prompting", defaults.JOB_PROMPTING),
                 instruction_sha256=details.instruction_sha256,
                 model=metadata["model_card"]["id"],
                 location=location,

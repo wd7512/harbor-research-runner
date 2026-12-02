@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 from typing import Any
 
+from harbor_research_runner import defaults
+
 
 def _content_chars(content: Any) -> int:
     if content is None:
@@ -153,7 +155,7 @@ def responses_delta_chars(obj: Any) -> int:
     """Completion characters in one Responses stream event object."""
     if not isinstance(obj, dict):
         return 0
-    event = obj.get("type", "")
+    event = obj.get("type", defaults.PROXY_TYPE)
     if event in ("response.output_text.delta", "response.function_call_arguments.delta"):
         delta = obj.get("delta")
         return len(delta) if isinstance(delta, str) else 0

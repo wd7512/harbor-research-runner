@@ -150,7 +150,9 @@ def _run_harbor(argv: list[str], cwd: Path) -> int:
 
 
 def _step(steps: Steps | None, name: str, default: Callable) -> Callable:
-    return default if steps is None else steps.get(name, default)
+    if steps is None or name not in steps:
+        return default
+    return steps[name]
 
 
 def _check_machine(args: argparse.Namespace, steps: Steps | None) -> int:

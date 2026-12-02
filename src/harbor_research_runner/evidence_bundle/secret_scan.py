@@ -7,6 +7,8 @@ import re
 import zlib
 from collections.abc import Mapping, Sequence
 
+from harbor_research_runner import defaults
+
 MIN_KEY_LENGTH = 8
 
 PROVIDER_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
@@ -31,7 +33,7 @@ def key_values(model_card: dict, environment: Mapping[str, str]) -> tuple[str, .
     """Return the card's set key values that are long enough to scan for."""
     found = set()
     for name in model_card["key_env"]:
-        value = environment.get(name, "").strip()
+        value = environment.get(name, defaults.EVIDENCE_UNSET_ENVIRONMENT_VALUE).strip()
         if len(value) >= MIN_KEY_LENGTH:
             found.add(value)
     return tuple(sorted(found))

@@ -113,6 +113,22 @@ def test_sample_once_groups_ports_by_trial_project() -> None:
     }
 
 
+def test_sample_once_skips_the_hrr_proxy_relay() -> None:
+    run, calls = _fake_docker(
+        "main\ttrial-a__env\tmain\nrelay\ttrial-a__env\thrr-proxy-relay\n",
+        {
+            "main": _ok(_probe_output("", [])),
+            "relay": _ok(_probe_output(_row(0, 8766, "0A", 1), [1])),
+        },
+    )
+    probe = ListenProbe(run=run)
+
+    probe.sample_once()
+
+    assert probe.listeners() == {"trial-a": frozenset()}
+    assert not any("relay" in call for call in calls)
+
+
 def test_an_unreadable_sidecar_leaves_a_quiet_project_unprobed() -> None:
     run, _calls = _fake_docker(
         "main\ttrial-a__env\nsidecar\ttrial-a__env\n",
