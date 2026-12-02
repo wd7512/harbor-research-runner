@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import socket
 import time
 import urllib.request
 from pathlib import Path
@@ -17,12 +16,7 @@ from harbor_research_runner.run.loop import RunSession
 from harbor_research_runner.run.tool_identity import ToolIdentity
 from tests.support.docker_stub import stub_docker_dir
 from tests.support.fake_upstream import FakeUpstream
-
-
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+from tests.support.ports import free_port
 
 
 def _session(tmp_path: Path, upstream_url: str) -> RunSession:
@@ -43,7 +37,7 @@ def _session(tmp_path: Path, upstream_url: str) -> RunSession:
         machine_check=machine_check_path,
         arms=(Arm("arm-a", "fake", "a" * 40),),
         proxy_host="127.0.0.1",
-        proxy_port=_free_port(),
+        proxy_port=free_port(),
         container_host="host.docker.internal",
         limit_overrides={},
     )

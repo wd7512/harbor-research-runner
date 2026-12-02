@@ -54,6 +54,7 @@ def _job(
     concurrency: int = 2,
     harness: str = "fake",
     commit: str = _COMMIT,
+    variant: str | None = None,
 ) -> Job:
     return Job(
         path=Path("job.yaml"),
@@ -69,10 +70,11 @@ def _job(
         proxy_port=8766,
         container_host="host.docker.internal",
         limit_overrides={},
+        variant=variant,
     )
 
 
-def _card(*, api: str = "chat", withdrawn: bool = False) -> ModelCard:
+def _card(*, api: str = "chat", withdrawn: bool = False, variants: dict | None = None) -> ModelCard:
     return ModelCard(
         id="provider/model",
         upstream_model="upstream-model",
@@ -81,7 +83,7 @@ def _card(*, api: str = "chat", withdrawn: bool = False) -> ModelCard:
         key_env=["MODEL_KEY"],
         tokens_per_minute=None,
         pricing={"input": 0, "output": 0, "cached_read": 0},
-        variants={},
+        variants=variants or {},
         withdrawn=withdrawn,
         reason="withdrawn for testing" if withdrawn else None,
     )
@@ -183,6 +185,7 @@ def _run(
     run_dir: Path | None = None,
     keep_lock: bool = False,
     arch: str = "amd64",
+    frozen_tasks: list[str] | None = None,
 ) -> list[CheckResult]:
     selected_deps = deps or _deps(tmp_path)
     results = run_checks(
@@ -194,6 +197,7 @@ def _run(
         {"MODEL_KEY": "configured"} if environment is None else environment,
         selected_deps,
         run_dir=run_dir,
+        frozen_tasks=frozen_tasks,
     )
     if selected_deps.host_lock.held and not keep_lock:
         selected_deps.host_lock.release()
@@ -213,6 +217,33 @@ def test_model_card_check_fails_when_withdrawn(tmp_path: Path) -> None:
 
 def test_model_card_check_passes_for_available_card(tmp_path: Path) -> None:
     result = _by_name(_run(tmp_path), "model_card")
+
+    assert result.ok
+
+
+def test_model_card_check_fails_when_the_job_variant_is_not_declared(tmp_path: Path) -> None:
+    result = _by_name(
+        _run(
+            tmp_path,
+            job=_job(variant="high"),
+            card=_card(variants={"low": {"reasoningEffort": "low"}}),
+        ),
+        "model_card",
+    )
+
+    assert not result.ok
+    assert "'high'" in result.detail
+
+
+def test_model_card_check_passes_when_the_job_variant_is_declared(tmp_path: Path) -> None:
+    result = _by_name(
+        _run(
+            tmp_path,
+            job=_job(variant="high"),
+            card=_card(variants={"high": {"reasoningEffort": "high"}}),
+        ),
+        "model_card",
+    )
 
     assert result.ok
 
@@ -238,6 +269,15 @@ def test_git_task_source_record_includes_url_and_commit() -> None:
 
     assert task_source_record(job) == {
         "git": {"url": "https://example.invalid/tasks.git", "commit": "abc123"}
+    }
+
+
+def test_git_task_source_record_includes_the_task_folder_path() -> None:
+    source = TaskSource("git", None, None, "https://example.invalid/tasks.git", "abc123", (), ())
+    job = replace(_job(), tasks=replace(source, git_path="tasks"))
+
+    assert task_source_record(job) == {
+        "git": {"url": "https://example.invalid/tasks.git", "commit": "abc123", "path": "tasks"}
     }
 
 
@@ -445,6 +485,111 @@ def test_host_network_concurrency_check_is_in_both_launch_check_lists(
 
     assert "host_network_concurrency" in run_names
     assert "host_network_concurrency" in machine_names
+
+
+def _host_ports_evidence(tmp_path: Path, tasks: list[dict], concurrency: int = 4) -> CheckResult:
+    deps = _deps(
+        tmp_path,
+        profile={**_HOST_PROFILE, "container_network": "host"},
+        read_machine_check=lambda _path: _machine_check(tasks=tasks),
+    )
+    job = _job(concurrency=concurrency)
+    job = replace(job, tasks=replace(job.tasks, host_ports="none"))
+    return _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
+
+
+def test_host_ports_evidence_passes_when_no_task_listens(tmp_path: Path) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": []},
+        {"name": "task-b", "memory_mb": 512, "listen_ports": []},
+    ]
+
+    result = _host_ports_evidence(tmp_path, tasks)
+
+    assert result.ok
+    assert "concurrency 4" in result.detail
+
+
+def test_host_ports_evidence_refuses_a_task_that_listens(tmp_path: Path) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": [5432, 8000]},
+        {"name": "task-b", "memory_mb": 512, "listen_ports": []},
+    ]
+
+    result = _host_ports_evidence(tmp_path, tasks)
+
+    assert not result.ok
+    assert "task-a (5432, 8000)" in result.detail
+    assert "concurrency: 1" in result.detail
+    assert "task-b" not in result.detail
+
+
+@pytest.mark.parametrize("recorded", [{}, {"listen_ports": None}], ids=["predates", "unprobed"])
+def test_host_ports_evidence_fails_closed_without_evidence(tmp_path: Path, recorded: dict) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": []},
+        {"name": "task-b", "memory_mb": 512, **recorded},
+    ]
+
+    result = _host_ports_evidence(tmp_path, tasks)
+
+    assert not result.ok
+    assert "no listening-port evidence for task-b" in result.detail
+    assert "rerun `hrr check-machine`" in result.detail
+
+
+def test_host_ports_evidence_ignores_excluded_tasks(tmp_path: Path) -> None:
+    tasks = [
+        {"name": "task-a", "memory_mb": 512, "listen_ports": []},
+        {"name": "task-b", "memory_mb": 512, "listen_ports": [80]},
+    ]
+    deps = _deps(
+        tmp_path,
+        profile={**_HOST_PROFILE, "container_network": "host"},
+        read_machine_check=lambda _path: _machine_check(tasks=tasks),
+    )
+    job = _job(concurrency=4, include=("task-a",))
+    job = replace(job, tasks=replace(job.tasks, host_ports="none"))
+
+    result = _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
+
+    assert result.ok
+
+
+def test_host_ports_evidence_on_resume_covers_the_frozen_task_set(tmp_path: Path) -> None:
+    # A refreshed machine check dropped task-b, but the resumed run still has it pending.
+    tasks = [{"name": "task-a", "memory_mb": 512, "listen_ports": []}]
+    deps = _deps(
+        tmp_path,
+        profile={**_HOST_PROFILE, "container_network": "host"},
+        read_machine_check=lambda _path: _machine_check(tasks=tasks, included=["task-a"]),
+    )
+    job = _job(concurrency=4)
+    job = replace(job, tasks=replace(job.tasks, host_ports="none"))
+
+    fresh = _by_name(_run(tmp_path, job=job, deps=deps), "host_ports_evidence")
+    resumed = _by_name(
+        _run(tmp_path, job=job, deps=deps, frozen_tasks=["task-a", "task-b"]),
+        "host_ports_evidence",
+    )
+
+    assert fresh.ok
+    assert not resumed.ok
+    assert "no listening-port evidence for task-b" in resumed.detail
+
+
+@pytest.mark.parametrize("network", ["host", "bridge"])
+def test_host_ports_evidence_not_needed_at_concurrency_one_or_on_bridge(
+    tmp_path: Path, network: str
+) -> None:
+    deps = _deps(tmp_path, profile={**_HOST_PROFILE, "container_network": network})
+    concurrency = 1 if network == "host" else 8
+
+    result = _by_name(
+        _run(tmp_path, job=_job(concurrency=concurrency), deps=deps), "host_ports_evidence"
+    )
+
+    assert result.ok
 
 
 def test_memory_fits_fails_closed_for_task_without_memory_limit(tmp_path: Path) -> None:
@@ -1292,6 +1437,7 @@ def test_run_checks_evaluates_every_check_after_an_early_failure(tmp_path: Path)
         "host_headroom",
         "proxy_host_reachable",
         "host_network_concurrency",
+        "host_ports_evidence",
     ]
     assert not _by_name(results, "model_card").ok
     assert not _by_name(results, "docker_clean").ok

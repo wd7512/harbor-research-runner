@@ -586,6 +586,12 @@ def test_error_on_last_request_invalidates_trial():
     _assert_invalid(verdict, "upstream_terminal_error", "proxy")
 
 
+def test_quota_exhausted_on_last_request_invalidates_a_trial_with_a_reward():
+    verdict = _judge(_facts(reward=0.0), rows=_requests(["ok", "quota_exhausted"]))
+
+    _assert_invalid(verdict, "upstream_terminal_error", "proxy")
+
+
 def test_start_without_end_in_closed_trial_is_unmeasured():
     rows = [_open_row(1), _request_start(2, "r1"), _close_row(3)]
 

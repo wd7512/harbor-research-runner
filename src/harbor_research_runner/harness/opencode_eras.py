@@ -13,7 +13,7 @@ LEGACY_V1_0 = "legacy-v1.0"
 MODERN_V1 = "modern-v1"
 V2 = "v2"
 
-_LEGACY_V1_0_RE = re.compile(r"^1\.0\.\d{1,2}(?:-[0-9a-z]+)?$")
+_LEGACY_V1_0_RE = re.compile(r"^1\.0\.\d+(?:-[0-9a-z]+)?$")
 _PROBED_VERSION_RE = re.compile(r"(\d+\.\d+(?:\.\d+)?(?:-[0-9a-z]+)?)")
 _VERSION_MAJOR_RE = re.compile(r"^(\d+)\.")
 
@@ -81,6 +81,13 @@ def config_files(
     provider, model_id = model.split("/", 1)
     if facts.era == V2:
         config = _v2_config(provider, model_id, proxy_base_url, supplied_variants, default_variant)
+    elif facts.era == LEGACY_V1_0:
+        # 1.0.x has no ``run --variant`` (added in 1.1.1): bake the selected variant into
+        # the model's options and write no variant map.
+        selected = variant if variant is not None else default_variant
+        config = _v1_config(
+            provider, model_id, proxy_base_url, facts.era, supplied_variants, selected
+        )
     else:
         config = _v1_config(
             provider, model_id, proxy_base_url, facts.era, supplied_variants, default_variant
@@ -106,7 +113,7 @@ def run_command(
     if facts.era == V2:
         if variant:
             model_value = f"{model}#{variant}"
-    elif variant:
+    elif variant and facts.era != LEGACY_V1_0:
         variant_flag = f"--variant {shlex.quote(variant)} "
     model_arg = shlex.quote(f"--model={model_value}")
     thinking_flag = "--thinking " if supports_flag(facts.help_text, "--thinking") else ""
@@ -151,7 +158,12 @@ def _v1_config(
                 "options": provider_options,
                 "models": {
                     model_id: _model_entry(
-                        model_id, "options", variants, default_variant, cli_2x=False
+                        model_id,
+                        "options",
+                        variants,
+                        default_variant,
+                        cli_2x=False,
+                        emit_variant_map=era != LEGACY_V1_0,
                     )
                 },
             },
@@ -231,6 +243,7 @@ def _model_entry(
     default_variant: str | None,
     *,
     cli_2x: bool,
+    emit_variant_map: bool = True,
 ) -> dict[str, object]:
     base: dict[str, object] = {"temperature": _TEMPERATURE, "top_p": _TOP_P}
     if default_variant is not None:
@@ -241,7 +254,7 @@ def _model_entry(
         "limit": {"context": _CONTEXT_LIMIT, "output": _OUTPUT_LIMIT},
         settings_key: base,
     }
-    if variants:
+    if variants and emit_variant_map:
         if cli_2x:
             entry["variants"] = [
                 {"id": variant_id, "settings": settings}

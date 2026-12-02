@@ -144,6 +144,52 @@ def test_quota_error_halts_e2e_run(e2e_run) -> None:
     assert sum(row.get("type") == "open" for row in e2e_run.ledger) == 2
 
 
+@pytest.mark.parametrize(
+    "e2e_run",
+    [{"upstream_script": ["ok", "quota"]}],
+    indirect=True,
+)
+def test_quota_halted_trial_is_never_valid_and_resume_completes_the_slot(e2e_run) -> None:
+    halted = e2e_run.run()
+    assert halted.returncode == 2, halted.stdout
+    quota_trials = {
+        row["trial"]
+        for row in e2e_run.ledger
+        if row.get("type") == "request_end" and row.get("upstream_status") == "quota_exhausted"
+    }
+    assert len(quota_trials) == 1
+    (quota_trial,) = quota_trials
+    halted_verdicts = [
+        row
+        for row in e2e_run.events
+        if row.get("type") == "trial_verdict" and row.get("trial") == quota_trial
+    ]
+    assert len(halted_verdicts) == 1, "the quota-hit trial must be judged at the halt"
+    assert halted_verdicts[0]["valid"] is False
+    task, arm = halted_verdicts[0]["task"], halted_verdicts[0]["arm"]
+
+    e2e_run.upstream.script[:] = ["ok"]
+    resumed = e2e_run.resume()
+
+    assert resumed.returncode == 0, resumed.stdout
+    assert (e2e_run.run_dir / "set-aside-trials" / quota_trial).is_dir()
+    assert any(
+        row.get("type") == "set_aside" and row.get("trial") == quota_trial for row in e2e_run.events
+    )
+    replacements = {
+        path.name for path in (e2e_run.run_dir / "harbor-job").iterdir() if path.is_dir()
+    }
+    assert quota_trial not in replacements
+    assert any(
+        row.get("type") == "trial_verdict"
+        and row["trial"] in replacements
+        and row["task"] == task
+        and row["arm"] == arm
+        and row["valid"] is True
+        for row in e2e_run.events
+    )
+
+
 def test_dead_proxy_halts_run(e2e_run) -> None:
     e2e_run.upstream.script[:] = ["ok", RawResponse(chunks=[], hold_open=True)]
     e2e_run.start()

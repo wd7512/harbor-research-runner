@@ -4,7 +4,6 @@ import json
 import logging
 import os
 import shlex
-import socket
 import time
 import urllib.error
 import urllib.request
@@ -34,6 +33,7 @@ from harbor_research_runner.run.tool_identity import ToolIdentity
 from harbor_research_runner.run.watch import WatchResult
 from tests.support.docker_stub import stub_docker_dir
 from tests.support.fake_upstream import FakeUpstream
+from tests.support.ports import free_port
 
 _PROFILE = {
     "arch": "arm64",
@@ -57,12 +57,6 @@ class HarborProcess:
         return self.returncode
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
-
-
 def _run_deps(
     tmp_path: Path,
     upstream_url: str,
@@ -74,7 +68,7 @@ def _run_deps(
     task_source: dict | None = None,
     task_digest: str = "sha256:task",
 ) -> tuple[Path, Path, Path, RunDeps, int]:
-    port = _free_port()
+    port = free_port()
     machine_check_path = tmp_path / "machine-check.json"
     job_path = tmp_path / "job.yaml"
     job_path.write_text(
@@ -517,11 +511,16 @@ def test_run_job_records_nonzero_canary_exit_and_stops_services(
     assert metadata["arms"][0]["image_ref"] == "hrr/fake:test"
     assert metadata["arms"][0]["image_digest"] == "sha256:" + "0" * 64
     assert metadata["task_set"]["ref"] == "bench/tasks"
-    assert (result.run_dir / "compose-host-network.yaml").is_file()
-    compose = yaml.safe_load(
-        (result.run_dir / "compose-host-network.yaml").read_text(encoding="utf-8")
+    environment = canary_config["environment"]
+    assert environment["import_path"] == (
+        "harbor_research_runner.harbor_adapter.plugin:RunDockerEnvironment"
     )
-    assert compose["services"]["main"]["network_mode"] == "host"
+    assert environment["kwargs"]["host_network"] is True
+    assert environment["kwargs"]["proxy_container_host"] == "127.0.0.1"
+    assert environment["kwargs"]["proxy_port"] == port
+    socket_dir = Path(environment["kwargs"]["proxy_socket_dir"])
+    assert socket_dir.name.startswith("hrr-proxy-")
+    assert not socket_dir.exists()
     _assert_proxy_stopped(port)
 
 
