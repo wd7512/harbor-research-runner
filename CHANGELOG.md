@@ -4,6 +4,21 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 
 <!-- towncrier release notes start -->
 
+## 0.1.8 (2026-12-02)
+
+### Fixed
+
+- OpenCode 1.0.x (`legacy-v1.0`) no longer stops at an interactive permission prompt. Its config now also allows `doom_loop` and `external_directory`, which 1.0.x defaults to `ask`; an agent that touched a path outside the task folder, or repeated a tool call, waited for an answer until its agent timeout and scored a fail. Later eras already allow every permission.
+
+### Documentation
+
+- The release how-to now tags with the `v` prefix every release tag uses.
+
+### Internal
+
+- Set the package version to 0.1.8.
+
+
 ## 0.1.7 (2026-12-02)
 
 ### Added

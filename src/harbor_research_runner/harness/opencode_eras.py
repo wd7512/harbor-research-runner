@@ -182,7 +182,13 @@ def _v1_config(
             },
         },
         "permission": (
-            {"edit": "allow", "bash": "allow", "webfetch": "allow"}
+            {
+                "edit": "allow",
+                "bash": "allow",
+                "webfetch": "allow",
+                "doom_loop": "allow",
+                "external_directory": "allow",
+            }
             if era == LEGACY_V1_0
             else "allow"
         ),
