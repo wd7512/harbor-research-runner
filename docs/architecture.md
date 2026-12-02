@@ -10,6 +10,7 @@ A study flows top to bottom through six steps. Six helper modules are shared.
 
 | Kind | Module | Owns | May import (ours) |
 |---|---|---|---|
+| helper | `defaults` | Every default value: constants named `<AREA>_<FIELD>`, and functions for defaults computed from another value | nothing |
 | helper | `records` | The format of every file we write, the proxy control messages, the limits record | nothing |
 | helper | `local_http` | Loopback HTTP server base: backlog, no reverse DNS lookup on bind | nothing |
 | helper | `job_config` | The job file and model cards | nothing |
@@ -28,7 +29,7 @@ Rules, enforced by `tests/unit/test_import_rule.py`:
 
 1. A step never imports another step. The one exception is `run` importing `harness`.
 2. A helper never imports a step.
-3. `records` and `job_config` import nothing of ours.
+3. `defaults` imports nothing. Every package may import `defaults`; apart from it, `records` and `job_config` import nothing of ours.
 4. Harbor's Python package is imported in exactly four files: `harness/agents.py`, `harness/fake.py`, `harbor_adapter/plugin.py` and `harbor_adapter/task_files.py`.
 5. `run` starts `model_proxy` as a child process (`sys.executable -m harbor_research_runner.model_proxy --config FILE`). It never imports it. Python children use `sys.executable`; Harbor commands use `Path(sys.executable).parent / "harbor"` and refuse to start if that executable is missing.
 
@@ -37,6 +38,7 @@ Source layout:
 ```
 src/harbor_research_runner/
   cli.py
+  defaults.py
   local_http.py
   records/          jsonl.py  memory_watch.py  proxy_ledger.py  proxy_control.py  run_metadata.py
                     run_events.py  resource_stats.py  trials.py  limits.py  machine_check.py  manifest.py
