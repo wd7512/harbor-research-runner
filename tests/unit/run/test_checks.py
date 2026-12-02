@@ -272,6 +272,15 @@ def test_git_task_source_record_includes_url_and_commit() -> None:
     }
 
 
+def test_git_task_source_record_includes_the_task_folder_path() -> None:
+    source = TaskSource("git", None, None, "https://example.invalid/tasks.git", "abc123", (), ())
+    job = replace(_job(), tasks=replace(source, git_path="tasks"))
+
+    assert task_source_record(job) == {
+        "git": {"url": "https://example.invalid/tasks.git", "commit": "abc123", "path": "tasks"}
+    }
+
+
 def test_keys_present_check_names_missing_variable(tmp_path: Path) -> None:
     results = _run(
         tmp_path,
@@ -779,6 +788,39 @@ def test_arms_pinned_check_refuses_task_architecture_missing_from_manifest(
 
     assert not result.ok
     assert "amd64" in result.detail
+
+
+def test_arms_pinned_check_needs_only_the_host_architecture_for_an_uninspected_task(
+    tmp_path: Path,
+) -> None:
+    task = {"name": "task-a", "digest": "task-digest", "arch": None}
+    machine_check = _machine_check(tasks=[task])
+    deps = _deps(tmp_path, read_machine_check=lambda _path: machine_check)
+    entry = ImageEntry(
+        harness="opencode",
+        commit=_COMMIT,
+        version="1.19.3",
+        arch="arm64",
+        ref="hrr/opencode:test-arm64",
+        digest=_DIGEST,
+        build_method="source",
+        built_at="2026-11-11",
+        withdrawn=False,
+        withdrawn_reason="",
+    )
+
+    result = _by_name(
+        _run(
+            tmp_path,
+            job=_job(harness="opencode"),
+            manifest={("opencode", _COMMIT, "arm64"): entry},
+            deps=deps,
+            arch="arm64",
+        ),
+        "arms_pinned",
+    )
+
+    assert result.ok, result.detail
 
 
 def test_arms_pinned_check_accepts_all_task_architectures(tmp_path: Path) -> None:

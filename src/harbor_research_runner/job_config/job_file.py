@@ -10,6 +10,8 @@ from typing import Literal
 
 import yaml
 
+from harbor_research_runner import defaults
+
 
 @dataclass(frozen=True)
 class Arm:
@@ -33,6 +35,7 @@ class TaskSource:
     exclude: tuple[str, ...]
     images: str = "prebuilt"
     host_ports: str = "unknown"
+    git_path: str | None = None
 
 
 @dataclass(frozen=True)
@@ -129,31 +132,38 @@ def _task_source(value: object) -> TaskSource:
         {"dataset", "path", "git", "include", "exclude", "images", "host_ports"},
         "tasks",
     )
-    images = data.get("images", "prebuilt")
+    images = data.get("images", defaults.JOB_IMAGES)
     if images not in {"prebuilt", "build"}:
         raise JobFileError("tasks.images must be prebuilt or build")
-    host_ports = data.get("host_ports", "unknown")
+    host_ports = data.get("host_ports", defaults.JOB_HOST_PORTS)
     if not isinstance(host_ports, str) or host_ports not in {"unknown", "none"}:
         raise JobFileError("tasks.host_ports must be unknown or none")
     kinds = [key for key in ("dataset", "path", "git") if key in data]
     if len(kinds) != 1:
         raise JobFileError("tasks must specify exactly one of dataset, path, or git")
     kind = kinds[0]
-    dataset = path = git_url = git_commit = None
+    dataset = path = git_url = git_commit = git_path = None
     if kind == "dataset":
         dataset = _nonempty_string(data[kind], "tasks.dataset")
     elif kind == "path":
         path = _nonempty_string(data[kind], "tasks.path")
     else:
         git = _mapping(data[kind], "tasks.git")
-        _keys(git, {"url", "commit"}, "tasks.git")
+        _keys(git, {"url", "commit", "path"}, "tasks.git")
         git_url = _nonempty_string(_required(git, "url"), "tasks.git.url")
         git_commit = _nonempty_string(_required(git, "commit"), "tasks.git.commit")
         if not re.fullmatch(r"[0-9a-f]{40}", git_commit):
             raise JobFileError("tasks.git.commit must be 40 lowercase hexadecimal characters")
+        if "path" in git:
+            git_path = git["path"]
+            parts = git_path.split("/") if isinstance(git_path, str) else []
+            if not parts or any(part in {"", ".", ".."} for part in parts):
+                raise JobFileError(
+                    "tasks.git.path must be a relative folder in the repository, such as tasks"
+                )
     lists: dict[str, tuple[str, ...]] = {}
     for key in ("include", "exclude"):
-        raw = data.get(key, [])
+        raw = data.get(key, defaults.job_task_names())
         if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
             raise JobFileError(f"tasks.{key} must be a list of strings")
         lists[key] = tuple(raw)
@@ -167,6 +177,7 @@ def _task_source(value: object) -> TaskSource:
         lists["exclude"],
         images,
         host_ports,
+        git_path,
     )
 
 
@@ -220,7 +231,7 @@ def load_job(path: Path) -> Job:
         commit = _nonempty_string(_required(arm_data, "commit"), f"arms[{index}].commit")
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise JobFileError(f"arms[{index}].commit must be 40 lowercase hexadecimal characters")
-        prompting_value = arm_data.get("prompting", "direct")
+        prompting_value = arm_data.get("prompting", defaults.JOB_PROMPTING)
         if prompting_value == "direct":
             prompting: Literal["direct", "plan-first", "plan-continue"] = "direct"
         elif prompting_value == "plan-first":

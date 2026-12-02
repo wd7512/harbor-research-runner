@@ -52,34 +52,44 @@ def apply_host_policy(
     config: dict,
     profile: Mapping,
     images: str,
-    overlay_path: Path,
     *,
     memory_kill_multiplier: float = DEFAULT_MEMORY_MULTIPLIER,
+    proxy_route: Mapping | None = None,
 ) -> dict:
+    """Apply the host's memory and network policy to a Harbor job config.
+
+    On a host-network engine every environment is HRR's RunDockerEnvironment, which picks
+    each container's network from the task's declared policies. proxy_route
+    (socket_dir, container_host, port) is how a no-network agent container reaches the model
+    proxy; it is required there.
+    """
+    environment = config.setdefault("environment", {})
     memory_cap = profile["memory_cap"]
     if memory_cap == "none":
-        environment = config.setdefault("environment", {})
         environment["memory_enforcement_policy"] = "ignore"
         environment["cpu_enforcement_policy"] = "ignore"
     elif memory_cap == "kernel":
-        environment = config.setdefault("environment", {})
         environment["import_path"] = MEMORY_ENVIRONMENT
         environment.setdefault("kwargs", {})["memory_multiplier"] = memory_kill_multiplier
     else:
         raise ValueError(f"unsupported memory cap {memory_cap!r}")
     if images == "build":
-        config.setdefault("environment", {})["force_build"] = True
+        environment["force_build"] = True
     elif images != "prebuilt":
         raise ValueError(f"unsupported task image mode {images!r}")
     container_network = profile["container_network"]
     if container_network == "host":
-        main: dict = {"network_mode": "host"}
-        if images == "build":
-            main["build"] = {"network": "host"}
-        compose_content = yaml.safe_dump({"services": {"main": main}}, sort_keys=True)
-        overlay_path.write_text(compose_content, encoding="utf-8")
-        environment = config.setdefault("environment", {})
-        environment["extra_docker_compose"] = [str(overlay_path.resolve())]
+        if proxy_route is None:
+            raise ValueError("a host-network engine needs a proxy route")
+        environment["import_path"] = MEMORY_ENVIRONMENT
+        environment.setdefault("kwargs", {}).update(
+            {
+                "host_network": True,
+                "proxy_socket_dir": str(proxy_route["socket_dir"]),
+                "proxy_container_host": proxy_route["container_host"],
+                "proxy_port": int(proxy_route["port"]),
+            }
+        )
     elif container_network != "bridge":
         raise ValueError(f"unsupported container network {container_network!r}")
     return config
@@ -90,10 +100,11 @@ def _task_entries(job: Job, task_names: list[str]) -> dict:
         return {"datasets": [{"name": job.tasks.dataset, "task_names": task_names}]}
     if job.tasks.kind == "path":
         return {"datasets": [{"path": job.tasks.path, "task_names": task_names}]}
+    prefix = f"{job.tasks.git_path}/" if job.tasks.git_path else ""
     return {
         "tasks": [
             {
-                "path": task_name,
+                "path": f"{prefix}{task_name}",
                 "git_url": job.tasks.git_url,
                 "git_commit_id": job.tasks.git_commit,
             }

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from harbor_research_runner import defaults
 from harbor_research_runner.records.jsonl import ReadResult, bad_line_time_spans
 from harbor_research_runner.records.limits import Limits, host_breach
 from harbor_research_runner.records.memory_watch import memory_watch_stats
@@ -332,7 +333,11 @@ def judge_trial(
             if not isinstance(event, dict):
                 continue
             event_time = event.get("timeNano")
-            project = event.get("Actor", {}).get("Attributes", {}).get("com.docker.compose.project")
+            project = (
+                event.get("Actor", defaults.validity_docker_actor())
+                .get("Attributes", defaults.validity_docker_attributes())
+                .get("com.docker.compose.project")
+            )
             if (
                 project == oom_project
                 and isinstance(event_time, (int, float))
@@ -358,7 +363,7 @@ def judge_trial(
     if oom_source == "kernel":
         location = "canary-job" if facts.task == "canary/say-hello" else "harbor-job"
         peak, memory_limit = memory_watch_stats(memory_watch_events.rows, start=start, end=end).get(
-            (location, facts.trial), (None, None)
+            (location, facts.trial), defaults.RECORDS_MEMORY_STATS
         )
         memory_damage = False
         if start is not None and end is not None:

@@ -1,3 +1,6 @@
+from collections import defaultdict
+
+
 def memory_watch_stats(
     rows: list[dict],
     *,
@@ -5,7 +8,7 @@ def memory_watch_stats(
     end: float | None = None,
     declared: bool = False,
 ) -> dict[tuple[str, str], tuple[int | float | None, int | None]]:
-    peaks = {}
+    peaks = defaultdict(lambda: float("-inf"))
     limits = {}
     for row in rows:
         trial = row.get("trial")
@@ -22,13 +25,13 @@ def memory_watch_stats(
                 continue
         key = (location, trial)
         limit_mb = row.get("limit_mb")
-        if declared:
-            limit_mb = row.get("declared_limit_mb", limit_mb)
+        if declared and "declared_limit_mb" in row:
+            limit_mb = row["declared_limit_mb"]
         if isinstance(limit_mb, int) or limit_mb is None:
             limits[key] = limit_mb
         if row.get("type") != "sample":
             continue
         used_mb = row.get("used_mb")
         if isinstance(used_mb, (int, float)) and not isinstance(used_mb, bool):
-            peaks[key] = max(peaks.get(key, float("-inf")), used_mb)
+            peaks[key] = max(peaks[key], used_mb)
     return {key: (peaks.get(key), limits.get(key)) for key in peaks.keys() | limits.keys()}
