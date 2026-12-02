@@ -4,6 +4,8 @@ from dataclasses import dataclass, field, fields
 from decimal import Decimal
 from typing import Any, cast, overload
 
+from harbor_research_runner import defaults
+
 DEFAULT_MEMORY_MULTIPLIER = 1.0
 _RETIRED_FIELDS = {"max_swap_used_mb", "zero_billed_window_s", "min_spare_memory_mb"}
 _ADDED_FIELDS = {
@@ -54,7 +56,7 @@ class Limits:
         values = cast(
             Any,
             {
-                "max_set_asides_per_slot": 2 * repetitions,
+                "max_set_asides_per_slot": defaults.run_max_set_asides(repetitions),
                 "verifier_timeout_multiplier": verifier_timeout_multiplier,
                 **overrides,
             },
@@ -81,7 +83,8 @@ class Limits:
 
 def host_breach(sample: dict, limits: Limits) -> bool:
     return (
-        sample.get("swapped_out_pages", 0) > limits.max_swapped_out_pages
+        sample.get("swapped_out_pages", defaults.RECORDS_SWAPPED_OUT_PAGES)
+        > limits.max_swapped_out_pages
         or sample["disk_free_gb"] < limits.min_free_disk_gb
         or not sample["docker_ok"]
     )

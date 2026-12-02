@@ -5,6 +5,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.harbor_adapter import job_folder, set_aside
 from harbor_research_runner.records import jsonl, machine_check
 from harbor_research_runner.records.jsonl import JsonlTail
@@ -297,7 +298,11 @@ def _build_snapshot(
             lock = json.loads((trial_dir / "lock.json").read_text(encoding="utf-8"))
         except (OSError, UnicodeError, json.JSONDecodeError):
             continue
-        multiplier = lock.get("timeout_multiplier", 1.0) if isinstance(lock, dict) else 1.0
+        multiplier = (
+            lock.get("timeout_multiplier", defaults.RUN_TIMEOUT_MULTIPLIER)
+            if isinstance(lock, dict)
+            else defaults.RUN_TIMEOUT_MULTIPLIER
+        )
         if isinstance(multiplier, (int, float)) and not isinstance(multiplier, bool):
             timeout_multiplier = max(timeout_multiplier, float(multiplier))
     return run_health.RunSnapshot(

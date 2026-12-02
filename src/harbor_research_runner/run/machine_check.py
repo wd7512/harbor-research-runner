@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from importlib.metadata import version
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host import cleanup
 from harbor_research_runner.docker_host.listen_probe import ListenProbe
 from harbor_research_runner.harbor_adapter import job_folder
@@ -84,7 +85,7 @@ def task_arches(
             task_data = tomllib.loads(task_toml)
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"task {name!r} has invalid task.toml: {exc}") from exc
-        environment = task_data.get("environment", {})
+        environment = task_data.get("environment", dict(defaults.RUN_ENVIRONMENT))
         if not isinstance(environment, dict):
             raise ValueError(f"task {name!r} has invalid [environment] in task.toml")
         image = environment.get("docker_image")
@@ -116,7 +117,7 @@ def task_memories(
             task_data = tomllib.loads(task_toml)
         except tomllib.TOMLDecodeError as exc:
             raise ValueError(f"task {name!r} has invalid task.toml: {exc}") from exc
-        environment = task_data.get("environment", {})
+        environment = task_data.get("environment", dict(defaults.RUN_ENVIRONMENT))
         if not isinstance(environment, dict):
             raise ValueError(f"task {name!r} has invalid [environment] in task.toml")
         memory = environment.get("memory_mb")

@@ -10,6 +10,8 @@ from typing import Literal
 
 import yaml
 
+from harbor_research_runner import defaults
+
 
 @dataclass(frozen=True)
 class Arm:
@@ -130,10 +132,10 @@ def _task_source(value: object) -> TaskSource:
         {"dataset", "path", "git", "include", "exclude", "images", "host_ports"},
         "tasks",
     )
-    images = data.get("images", "prebuilt")
+    images = data.get("images", defaults.JOB_IMAGES)
     if images not in {"prebuilt", "build"}:
         raise JobFileError("tasks.images must be prebuilt or build")
-    host_ports = data.get("host_ports", "unknown")
+    host_ports = data.get("host_ports", defaults.JOB_HOST_PORTS)
     if not isinstance(host_ports, str) or host_ports not in {"unknown", "none"}:
         raise JobFileError("tasks.host_ports must be unknown or none")
     kinds = [key for key in ("dataset", "path", "git") if key in data]
@@ -161,7 +163,7 @@ def _task_source(value: object) -> TaskSource:
                 )
     lists: dict[str, tuple[str, ...]] = {}
     for key in ("include", "exclude"):
-        raw = data.get(key, [])
+        raw = data.get(key, list(defaults.JOB_INCLUDE))
         if not isinstance(raw, list) or any(not isinstance(item, str) for item in raw):
             raise JobFileError(f"tasks.{key} must be a list of strings")
         lists[key] = tuple(raw)
@@ -229,7 +231,7 @@ def load_job(path: Path) -> Job:
         commit = _nonempty_string(_required(arm_data, "commit"), f"arms[{index}].commit")
         if not re.fullmatch(r"[0-9a-f]{40}", commit):
             raise JobFileError(f"arms[{index}].commit must be 40 lowercase hexadecimal characters")
-        prompting_value = arm_data.get("prompting", "direct")
+        prompting_value = arm_data.get("prompting", defaults.JOB_PROMPTING)
         if prompting_value == "direct":
             prompting: Literal["direct", "plan-first", "plan-continue"] = "direct"
         elif prompting_value == "plan-first":

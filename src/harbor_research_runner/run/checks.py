@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from harbor_research_runner import defaults
 from harbor_research_runner.docker_host import cleanup
 from harbor_research_runner.docker_host.cleanup import (
     Inventory,
@@ -409,7 +410,9 @@ def run_checks(
             list(frozen_tasks) if frozen_tasks is not None else resolve_tasks(job, machine_check)
         )
         for name in names:
-            ports = recorded.get(name, {}).get("listen_ports")
+            ports = recorded.get(name, dict(defaults.RUN_EMPTY_MAPPING)).get(
+                defaults.RUN_LISTEN_PORTS
+            )
             if not isinstance(ports, list):
                 unprobed.append(name)
             elif ports:

@@ -48,4 +48,21 @@ EVIDENCE_VERDICTS = ()
 
 
 def evidence_max_set_asides_per_slot(repetitions: int) -> int:
+HARBOR_PHASE_NETWORK_POLICIES = ()
+HARBOR_ENVIRONMENT = ()
+HARBOR_TIMEOUT_MULTIPLIER = 1.0
+HARNESS_WITHDRAWN_REASON = ""
+JOB_HOST_PORTS = "unknown"
+JOB_IMAGES = "prebuilt"
+JOB_INCLUDE = ()
+JOB_PROMPTING = "direct"
+RECORDS_SWAPPED_OUT_PAGES = 0
+RUN_ENVIRONMENT = ()
+RUN_EMPTY_MAPPING = ()
+RUN_LISTEN_PORTS = "listen_ports"
+RUN_SWAPPED_OUT_PAGES = 0
+RUN_TIMEOUT_MULTIPLIER = 1.0
+
+
+def run_max_set_asides(repetitions: int) -> int:
     return 2 * repetitions
