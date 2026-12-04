@@ -48,6 +48,20 @@ RUN case "${TARGETARCH:-amd64}" in \
       opencode --version \
       || { echo "opencode install failed for commit ${OPENCODE_COMMIT}"; exit 1; }
 
+RUN PLUGINS=$(sed -n 's/.*plugins\.push("\([^"@][^"]*@[0-9][^"]*\)").*/\1/p' /src/packages/opencode/src/plugin/index.ts 2>/dev/null) && \
+    if [ -n "$PLUGINS" ]; then \
+      CACHE_VERSION=$(sed -n 's/^const CACHE_VERSION = "\([^"]*\)".*/\1/p' /src/packages/opencode/src/global/index.ts) && \
+      test -n "$CACHE_VERSION" && \
+      D=/usr/local/share/harbor-research-runner/opencode-cache && mkdir -p "$D" && cd "$D" && \
+      printf '{"dependencies":{}}' > package.json && \
+      bun add --force --exact --cwd "$D" $PLUGINS && \
+      printf '%s' "$CACHE_VERSION" > version && \
+      for P in $PLUGINS; do \
+        grep -q "\"${P%@*}\": \"${P##*@}\"" package.json && test -f "node_modules/${P%@*}/package.json" || exit 1; \
+      done \
+      || { echo "opencode default plugin cache failed for commit ${OPENCODE_COMMIT}"; exit 1; }; \
+    fi
+
 WORKDIR /workspace
 
 RUN export OPENCODE_VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /src/packages/opencode/package.json | head -1) && \
