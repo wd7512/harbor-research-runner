@@ -48,6 +48,38 @@ RUN case "${TARGETARCH:-amd64}" in \
       opencode --version \
       || { echo "opencode install failed for commit ${OPENCODE_COMMIT}"; exit 1; }
 
+RUN X=/usr/local/share/harbor-research-runner/opencode-xdg && \
+    PLUGINS=$(sed -n 's/.*plugins\.push("\([^"@][^"]*@[0-9][^"]*\)").*/\1/p' /src/packages/opencode/src/plugin/index.ts 2>/dev/null) && \
+    if [ -n "$PLUGINS" ]; then \
+      CACHE_VERSION=$(sed -n 's/^const CACHE_VERSION = "\([^"]*\)".*/\1/p' /src/packages/opencode/src/global/index.ts) && \
+      test -n "$CACHE_VERSION" && \
+      D=$X/cache/opencode && mkdir -p "$D" && cd "$D" && \
+      printf '{"dependencies":{}}' > package.json && \
+      bun add --force --exact --cwd "$D" $PLUGINS && \
+      printf '%s' "$CACHE_VERSION" > version && \
+      for P in $PLUGINS; do \
+        grep -q "\"${P%@*}\": \"${P##*@}\"" package.json && test -f "node_modules/${P%@*}/package.json" || exit 1; \
+      done \
+      || { echo "opencode default plugin cache failed for commit ${OPENCODE_COMMIT}"; exit 1; }; \
+    fi
+
+RUN X=/usr/local/share/harbor-research-runner/opencode-xdg && \
+    RG=/src/packages/opencode/src/file/ripgrep.ts && \
+    if [ -f "$RG" ] && grep -q 'BurntSushi/ripgrep/releases/download' "$RG"; then \
+      RG_VERSION=$(sed -n 's/.*const version = "\([0-9][0-9.]*\)".*/\1/p' "$RG" | head -1) && \
+      case "${TARGETARCH:-amd64}" in \
+        amd64) RG_PLATFORM=x86_64-unknown-linux-musl ;; \
+        arm64) RG_PLATFORM=aarch64-unknown-linux-gnu ;; \
+        *) exit 1 ;; \
+      esac && \
+      grep -q "platform: \"${RG_PLATFORM}\"" "$RG" && test -n "$RG_VERSION" && \
+      B=$X/data/opencode/bin && mkdir -p "$B" && cd "$B" && \
+      curl -fsSL "https://github.com/BurntSushi/ripgrep/releases/download/${RG_VERSION}/ripgrep-${RG_VERSION}-${RG_PLATFORM}.tar.gz" \
+        | tar -xz --strip-components=1 --wildcards '*/rg' && \
+      chmod 0755 rg && test -x rg \
+      || { echo "opencode ripgrep download failed for commit ${OPENCODE_COMMIT}"; exit 1; }; \
+    fi
+
 WORKDIR /workspace
 
 RUN export OPENCODE_VERSION=$(sed -n 's/.*"version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' /src/packages/opencode/package.json | head -1) && \
