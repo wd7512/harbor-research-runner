@@ -4,6 +4,17 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 
 <!-- towncrier release notes start -->
 
+## 0.1.9 (2026-12-04)
+
+### Fixed
+
+- OpenCode 1.0.x harness images carry what 1.0.x otherwise downloads at startup (its pinned default plugins, and ripgrep), and the harness install copies them where OpenCode would put them, so 1.0.x runs in `no-network` tasks. Rebuild 1.0.x harness images to get it. ([#288](https://github.com/wd7512/harbor-research-runner/issues/288))
+
+### Internal
+
+- Set the package version to 0.1.9.
+
+
 ## 0.1.8 (2026-12-02)
 
 ### Fixed
