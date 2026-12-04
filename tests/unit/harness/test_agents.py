@@ -570,17 +570,19 @@ def test_install_uploads_the_extracted_root_to_usr_local(make_agent) -> None:
     assert environment.uploads == [(agent.files_root, "/usr/local")]
 
 
-def test_install_seeds_the_baked_plugin_cache_after_the_probe(make_agent) -> None:
+def test_install_seeds_the_baked_opencode_cache_and_data_after_the_probe(make_agent) -> None:
     agent = make_agent()
     environment = _FakeEnvironment()
 
     asyncio.run(agent.install(environment))
 
     commands = [call["command"] for call in environment.calls]
-    seed = next(command for command in commands if "opencode-cache" in command)
+    seed = next(command for command in commands if "opencode-xdg" in command)
     assert commands.index("/usr/local/bin/opencode --version") < commands.index(seed)
-    assert "if [ -d /usr/local/share/harbor-research-runner/opencode-cache ]" in seed
-    assert '"${XDG_CACHE_HOME:-$HOME/.cache}/opencode"' in seed
+    assert "cp -R /usr/local/share/harbor-research-runner/opencode-xdg/cache/. " in seed
+    assert '"${XDG_CACHE_HOME:-$HOME/.cache}"' in seed
+    assert "cp -R /usr/local/share/harbor-research-runner/opencode-xdg/data/. " in seed
+    assert '"${XDG_DATA_HOME:-$HOME/.local/share}"' in seed
 
 
 def test_install_probes_the_task_architecture_first(make_agent) -> None:

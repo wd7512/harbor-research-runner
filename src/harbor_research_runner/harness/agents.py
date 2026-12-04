@@ -37,11 +37,12 @@ _UNAME_COMMAND = "uname -m"
 _HARNESS_FACTS_FILENAME = "harness-facts.json"
 _AGENT_SUFFIX = "__agent"
 _HARNESS_DIR_PARTS = (".cache", "harbor-research-runner", "harness")
-_PLUGIN_CACHE = "/usr/local/share/harbor-research-runner/opencode-cache"
-_SEED_PLUGIN_CACHE_COMMAND = (
-    f"if [ -d {_PLUGIN_CACHE} ]; then "
-    'dst="${XDG_CACHE_HOME:-$HOME/.cache}/opencode" && mkdir -p "$dst" && '
-    f'cp -R {_PLUGIN_CACHE}/. "$dst"/; fi'
+_XDG_SEED = "/usr/local/share/harbor-research-runner/opencode-xdg"
+_SEED_XDG_COMMAND = (
+    f'if [ -d {_XDG_SEED}/cache ]; then d="${{XDG_CACHE_HOME:-$HOME/.cache}}" && '
+    f'mkdir -p "$d" && cp -R {_XDG_SEED}/cache/. "$d"/; fi && '
+    f'if [ -d {_XDG_SEED}/data ]; then d="${{XDG_DATA_HOME:-$HOME/.local/share}}" && '
+    f'mkdir -p "$d" && cp -R {_XDG_SEED}/data/. "$d"/; fi'
 )
 
 _STOP_PPID_FRAGMENT = """\
@@ -402,7 +403,7 @@ class OpenCodeAgent(PinnedHarness, OpenCode):
     async def install(self, environment) -> None:
         await super().install(environment)
         await self.exec_as_agent(
-            environment, command=_SEED_PLUGIN_CACHE_COMMAND, env=self._run_environment()
+            environment, command=_SEED_XDG_COMMAND, env=self._run_environment()
         )
 
     def config_files(self, facts: HarnessFacts, model: str, proxy_base_url: str) -> dict[str, str]:
