@@ -4,6 +4,17 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 
 <!-- towncrier release notes start -->
 
+## 0.1.10 (2026-12-05)
+
+### Fixed
+
+- `hrr run --resume` no longer launches no-network trials that cannot reach the model proxy. The proxy's Unix socket folder was a new temporary folder in every session, but a resume reuses the Harbor config saved by the first session, so its trials mounted a deleted folder: every connection was reset, no request reached the proxy, and the trials were judged valid failures. The folder is now `/tmp/hrr-proxy-<run session id>`, the same in every session of a run, and a resume refuses a run whose saved Harbor config names another folder (runs started before this fix); start such a run again. ([#293](https://github.com/wd7512/harbor-research-runner/issues/293))
+
+### Internal
+
+- Set the package version to 0.1.10.
+
+
 ## 0.1.9 (2026-12-04)
 
 ### Fixed
