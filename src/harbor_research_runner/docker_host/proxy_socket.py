@@ -12,6 +12,7 @@ import argparse
 import contextlib
 import os
 import socket
+import stat
 import threading
 from pathlib import Path
 
@@ -20,7 +21,24 @@ from harbor_research_runner.docker_host.lifeline import start_lifeline_watch
 SOCKET_NAME = "proxy.sock"
 # Compose service name of the relay container (harbor_adapter.plugin); HRR's, not the task's.
 RELAY_SERVICE = "hrr-proxy-relay"
+SOCKET_ROOT = Path("/tmp")
 _CHUNK = 65536
+
+
+def socket_dir_for(session_id: str) -> Path:
+    """The run's socket folder: the same path in every session of the run, so trials that a
+    resume launches from the saved Harbor config reach the resumed proxy. Not under TMPDIR,
+    which can differ between sessions, and short, for the Unix socket path limit."""
+    return SOCKET_ROOT / f"hrr-proxy-{session_id}"
+
+
+def make_socket_dir(path: Path) -> Path:
+    path.mkdir(mode=0o700, exist_ok=True)
+    info = path.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid():
+        raise RuntimeError(f"proxy socket folder {path} is not a folder owned by this user")
+    path.chmod(0o700)
+    return path
 
 
 def _pipe(source: socket.socket, sink: socket.socket) -> None:

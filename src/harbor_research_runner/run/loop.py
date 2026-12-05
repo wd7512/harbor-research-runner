@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import shlex
 import shutil
 import subprocess
-import tempfile
 import time
 import urllib.error
 import urllib.request
@@ -322,8 +322,9 @@ class RunSession:
                 stderr=subprocess.STDOUT,
             )
             if self.metadata.host["host_profile"]["container_network"] == "host":
-                # Short path: a Unix socket path is limited to about 100 bytes.
-                self.proxy_socket_dir = Path(tempfile.mkdtemp(prefix="hrr-proxy-"))
+                self.proxy_socket_dir = proxy_socket.make_socket_dir(
+                    proxy_socket.socket_dir_for(session_id_for_run(self.run_dir.name))
+                )
                 self._proxy_socket = process_group.spawn_group(
                     commands.python_command(
                         "-m",
@@ -603,6 +604,18 @@ def resume_run(
             detail = "; ".join(differences)
             logger.error("resume refused because the host profile differs: %s", detail)
             return RunOutcome(1, run_dir)
+        saved_socket_dir = _saved_proxy_socket_dir(run_dir / "harbor-job" / "config.json")
+        socket_dir = proxy_socket.socket_dir_for(session_id_for_run(run_dir.name))
+        if saved_socket_dir is not None and saved_socket_dir != socket_dir:
+            logger.error(
+                "resume refused because run %s's trials reach the model proxy through %s, "
+                "which a resume does not recreate (expected %s); start a new run with "
+                "hrr run <job file>",
+                run_id,
+                saved_socket_dir,
+                socket_dir,
+            )
+            return RunOutcome(1, run_dir)
         checks = run_checks(
             session.job,
             session.card,
@@ -773,6 +786,16 @@ def _finish(session, status: SlotsStatus, deps: RunDeps) -> int:
     session.event(Finish(deps.now(), exit_code, len(status.complete), len(status.incomplete)))
     make_read_only(session.run_dir)
     return exit_code
+
+
+def _saved_proxy_socket_dir(config_path: Path) -> Path | None:
+    if not config_path.exists():
+        return None
+    environment = json.loads(config_path.read_text(encoding="utf-8"))["environment"]
+    kwargs = environment.get("kwargs")
+    if not kwargs or "proxy_socket_dir" not in kwargs:
+        return None
+    return Path(kwargs["proxy_socket_dir"])
 
 
 def _stop_services(session: RunSession, deps: RunDeps) -> None:
