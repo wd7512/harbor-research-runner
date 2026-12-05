@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 import yaml
 
+from harbor_research_runner.docker_host import proxy_socket
 from harbor_research_runner.docker_host.cleanup import Inventory
 from harbor_research_runner.docker_host.host_lock import HostLock
 from harbor_research_runner.evidence_bundle.build import build as build_evidence
@@ -21,6 +22,7 @@ from harbor_research_runner.harbor_adapter.commands import harbor_command
 from harbor_research_runner.harbor_adapter.task_files import task_content_hash
 from harbor_research_runner.records import jsonl
 from harbor_research_runner.records.machine_check import MachineCheck
+from harbor_research_runner.records.proxy_control import session_id_for_run
 from harbor_research_runner.records.resource_stats import Sample
 from harbor_research_runner.records.run_events import (
     HarborStart,
@@ -519,7 +521,7 @@ def test_run_job_records_nonzero_canary_exit_and_stops_services(
     assert environment["kwargs"]["proxy_container_host"] == "127.0.0.1"
     assert environment["kwargs"]["proxy_port"] == port
     socket_dir = Path(environment["kwargs"]["proxy_socket_dir"])
-    assert socket_dir.name.startswith("hrr-proxy-")
+    assert socket_dir == proxy_socket.socket_dir_for(session_id_for_run(result.run_dir.name))
     assert not socket_dir.exists()
     _assert_proxy_stopped(port)
 
@@ -551,6 +553,12 @@ def test_resume_restarts_the_proxy_with_the_restart_cooldown(
         trial_dir = started.run_dir / "harbor-job" / "trial-resumed"
         trial_dir.mkdir(parents=True)
         (trial_dir / "config.json").write_text("{}", encoding="utf-8")
+        canary_config = yaml.safe_load(
+            (started.run_dir / "canary-job-config.yaml").read_text(encoding="utf-8")
+        )
+        (started.run_dir / "harbor-job" / "config.json").write_text(
+            json.dumps({"environment": canary_config["environment"]}), encoding="utf-8"
+        )
         events_path = started.run_dir / "run-events.jsonl"
         fd = jsonl.open_for_append(events_path)
         try:
@@ -584,6 +592,51 @@ def test_resume_restarts_the_proxy_with_the_restart_cooldown(
     assert resumed.run_dir is not None
     proxy_config = json.loads((resumed.run_dir / "proxy-config.json").read_text(encoding="utf-8"))
     assert proxy_config["restart_cooldown_s"] == 0.01
+    _assert_proxy_stopped(port)
+
+
+def test_resume_refuses_a_run_whose_trials_use_another_proxy_socket_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    upstream, upstream_url = _start_upstream()
+    harbor_calls: list[tuple[list[str], Path, int]] = []
+    job_path, manifest_path, runs_dir, deps, port = _run_deps(
+        tmp_path, upstream_url, harbor_calls, returncode=0
+    )
+    docker_calls = tmp_path / "docker-calls.txt"
+    monkeypatch.setenv(
+        "PATH", f"{stub_docker_dir(tmp_path, docker_calls)}{os.pathsep}{os.environ['PATH']}"
+    )
+    try:
+        started = run_job(job_path, runs_dir, manifest_path, {}, deps)
+        assert started.run_dir is not None
+        (started.run_dir / "harbor-job").mkdir(exist_ok=True)
+        (started.run_dir / "harbor-job" / "config.json").write_text(
+            json.dumps(
+                {
+                    "environment": {
+                        "kwargs": {"proxy_socket_dir": "/tmp/loe-study-1/tmp/hrr-proxy-old"}
+                    }
+                }
+            ),
+            encoding="utf-8",
+        )
+        fd = jsonl.open_for_append(started.run_dir / "run-events.jsonl")
+        try:
+            jsonl.append_row(fd, HarborStart(_NOW, 0, "harbor run", "main").to_row())
+        finally:
+            os.close(fd)
+        calls_before = len(harbor_calls)
+
+        resumed = resume_run(started.run_dir.name, runs_dir, manifest_path, {}, deps)
+    finally:
+        upstream.stop()
+
+    assert resumed.exit_code == 1
+    assert len(harbor_calls) == calls_before
+    run_log = (started.run_dir / "runner.log").read_text(encoding="utf-8")
+    assert "/tmp/loe-study-1/tmp/hrr-proxy-old" in run_log
+    assert "start a new run with hrr run <job file>" in run_log
     _assert_proxy_stopped(port)
 
 
