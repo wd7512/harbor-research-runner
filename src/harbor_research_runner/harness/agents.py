@@ -300,6 +300,7 @@ class PinnedHarness(ABC):
         model = self._render_model_name()
         env = self._run_environment()
         await self._write_config_files(environment, facts, model, env)
+        await self._write_instruction_files(environment, instruction, env)
         try:
             await self.exec_as_agent(
                 environment, command=self.run_command(facts, model, instruction), env=env
@@ -313,6 +314,15 @@ class PinnedHarness(ABC):
     ) -> None:
         for path, text in self.config_files(facts, model, self.proxy_base_url()).items():
             await self.exec_as_agent(environment, command=_write_file_command(path, text), env=env)
+
+    async def _write_instruction_files(
+        self, environment: Any, instruction: str, env: dict[str, str]
+    ) -> None:
+        for path, text in self.instruction_files(instruction).items():
+            await self.exec_as_agent(environment, command=_write_file_command(path, text), env=env)
+
+    def instruction_files(self, instruction: str) -> dict[str, str]:
+        return {}
 
     def _run_environment(self) -> dict[str, str]:
         return {}
@@ -416,24 +426,25 @@ class OpenCodeAgent(PinnedHarness, OpenCode):
             default_variant=self._default_variant(),
         )
 
+    def instruction_files(self, instruction: str) -> dict[str, str]:
+        return {opencode_eras.INSTRUCTION_PATH: instruction}
+
     def run_command(self, facts: HarnessFacts, model: str, instruction: str) -> str:
         session = getattr(self, "_plan_continue_session", None)
         if session is not None:
             return opencode_eras.run_command(
                 facts,
                 model,
-                instruction,
                 self._selected_variant(),
                 agent="build",
                 session=session,
             )
-        return opencode_eras.run_command(facts, model, instruction, self._selected_variant())
+        return opencode_eras.run_command(facts, model, self._selected_variant())
 
     def plan_command(self, facts: HarnessFacts, model: str, instruction: str) -> str:
         return opencode_eras.run_command(
             facts,
             model,
-            instruction,
             self._selected_variant(),
             agent="plan",
             log_path="/logs/agent/opencode-plan.txt",
@@ -527,6 +538,7 @@ class OpenCodeAgent(PinnedHarness, OpenCode):
             model = self._render_model_name()
             env = self._run_environment()
             await self._write_config_files(environment, facts, model, env)
+            await self._write_instruction_files(environment, sent_instruction, env)
             try:
                 result = await self.exec_as_agent(
                     environment,

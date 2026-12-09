@@ -431,6 +431,8 @@ The rendered config pins sampling to `temperature` 0.6 and `top_p` 0.95. The sel
 
 For `prompting: plan-continue`, OpenCode runs the plan stage, then the build agent continues that session with `--session <id> --agent build` and the fixed message `Go`.
 
+The instruction never appears on a command line. Before each `opencode run`, the agent writes the message (the instruction, the plan text or `Go`) to `/tmp/hrr/instruction.txt` in a separate short command. `opencode run` then reads it on standard input (`<`), with no message argument. Every era treats piped input as the message when none is given: 1.0.x appends it after a newline, 1.x from 1.19 and 2.x use it as is. As an argument, the instruction appeared in OpenCode's process command line, so an agent stopping processes by name (for example every process mentioning `server.py`) could match and kill its own harness.
+
 `PinnedHarness` implements `install` (verify the image digest against the manifest, extract the binary, upload it, probe) and `run` (write config files, execute the run command, on cancellation run the stop script before re-raising). The proxy base URL given to the harness is `http://<container_host>:<port>/trial/<trial>/v1`, where `<trial>` is Harbor's `session_id` with the suffix `__agent` removed.
 
 Agent settings (the `kwargs` in Harbor's job config) are produced by `harness.agents.agent_settings(arm, proxy, manifest_path)` and parsed by the agent class. No other module reads or writes them.

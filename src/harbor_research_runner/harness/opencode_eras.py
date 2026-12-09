@@ -19,6 +19,7 @@ _VERSION_MAJOR_RE = re.compile(r"^(\d+)\.")
 
 _OPENCODE_BIN = "/usr/local/bin/opencode"
 _AGENT_LOG_PATH = "/logs/agent/opencode.txt"
+INSTRUCTION_PATH = "/tmp/hrr/instruction.txt"
 _CONFIG_PATH = "~/.config/opencode/opencode.json"
 
 _TITLE_SUPPRESS_PROVIDER = "_title_suppress"
@@ -98,16 +99,20 @@ def config_files(
 def run_command(
     facts: HarnessFacts,
     model: str,
-    instruction: str,
     variant: str | None,
     *,
     agent: str | None = None,
     session: str | None = None,
     log_path: str = _AGENT_LOG_PATH,
 ) -> str:
-    """The in-container ``opencode run`` command for the probed capabilities."""
+    """The in-container ``opencode run`` command for the probed capabilities.
+
+    The instruction is read from INSTRUCTION_PATH on standard input, never passed as an argument:
+    an argument shows in OpenCode's process command line, where an agent cleaning up processes by
+    name can match it and kill its own harness. Every era reads piped input as the message when
+    no message argument is given.
+    """
     _require_shell_safe_model_name(model)
-    escaped_instruction = shlex.quote(instruction)
     model_value = model
     variant_flag = ""
     if facts.era == V2:
@@ -131,8 +136,8 @@ def run_command(
     return (
         "[ -f ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh; "
         f"{invocation}{variant_flag}{thinking_flag}"
-        f"{skip_permissions_flag}{session_flag}{agent_flag}-- {escaped_instruction} "
-        f"2>&1 </dev/null | stdbuf -oL tee {shlex.quote(log_path)}"
+        f"{skip_permissions_flag}{session_flag}{agent_flag}"
+        f"2>&1 <{INSTRUCTION_PATH} | stdbuf -oL tee {shlex.quote(log_path)}"
     )
 
 

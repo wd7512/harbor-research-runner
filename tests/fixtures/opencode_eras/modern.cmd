@@ -1,1 +1,1 @@
-[ -f ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh; /usr/local/bin/opencode --model=ahe/mimo-v2.5 run --format=json --thinking -- 'write fizz buzz' 2>&1 </dev/null | stdbuf -oL tee /logs/agent/opencode.txt
+[ -f ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh; /usr/local/bin/opencode --model=ahe/mimo-v2.5 run --format=json --thinking 2>&1 </tmp/hrr/instruction.txt | stdbuf -oL tee /logs/agent/opencode.txt
