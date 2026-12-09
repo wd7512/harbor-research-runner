@@ -414,6 +414,7 @@ class OpenCodeAgent(PinnedHarness, OpenCode):
             self._selected_variant(),
             variants=self.model_card.get("variants") or {},
             default_variant=self._default_variant(),
+            limits=self.model_card.get("limits"),
         )
 
     def run_command(self, facts: HarnessFacts, model: str, instruction: str) -> str:

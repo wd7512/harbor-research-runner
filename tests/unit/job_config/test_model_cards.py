@@ -192,3 +192,76 @@ def test_invalid_upstream_request_headers_are_rejected(
         load_card("provider/model", tmp_path)
     assert message in str(error.value)
     assert "unknown request key" not in str(error.value)
+
+
+def test_sampling_and_limits_load(tmp_path: Path) -> None:
+    _write_card(
+        tmp_path,
+        sampling={"temperature": 0.7, "top_p": 1},
+        limits={"context": 131072, "output": 8192},
+    )
+
+    card = load_card("provider/model", tmp_path)
+
+    assert card.sampling == {"temperature": 0.7, "top_p": 1}
+    assert card.limits == {"context": 131072, "output": 8192}
+
+
+def test_empty_sampling_means_provider_defaults_on_purpose(tmp_path: Path) -> None:
+    _write_card(tmp_path, sampling={})
+
+    assert load_card("provider/model", tmp_path).sampling == {}
+
+
+def test_sampling_and_limits_are_optional(tmp_path: Path) -> None:
+    _write_card(tmp_path)
+
+    card = load_card("provider/model", tmp_path)
+
+    assert card.sampling is None
+    assert card.limits is None
+
+
+@pytest.mark.parametrize(
+    "sampling",
+    [
+        [],
+        {"seed": 1},
+        {"temperature": -0.1},
+        {"temperature": True},
+        {"top_p": 0},
+        {"top_p": 1.5},
+        {"top_p": "0.9"},
+    ],
+)
+def test_invalid_sampling_is_rejected(tmp_path: Path, sampling: object) -> None:
+    _write_card(tmp_path, sampling=sampling)
+
+    with pytest.raises(ModelCardError, match="sampling"):
+        load_card("provider/model", tmp_path)
+
+
+def test_sampling_cannot_set_a_key_the_card_drops(tmp_path: Path) -> None:
+    _write_card(
+        tmp_path, sampling={"temperature": 0.5}, request={"drop_request_keys": ["temperature"]}
+    )
+
+    with pytest.raises(ModelCardError, match="drops"):
+        load_card("provider/model", tmp_path)
+
+
+@pytest.mark.parametrize(
+    "limits",
+    [
+        {"context": 1000},
+        {"context": 1000, "output": 0},
+        {"context": 1000, "output": True},
+        {"context": 1000, "output": 2000},
+        {"context": 1000, "output": 10, "extra": 1},
+    ],
+)
+def test_invalid_limits_are_rejected(tmp_path: Path, limits: dict) -> None:
+    _write_card(tmp_path, limits=limits)
+
+    with pytest.raises(ModelCardError, match="limits"):
+        load_card("provider/model", tmp_path)

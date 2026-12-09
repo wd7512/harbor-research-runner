@@ -400,6 +400,8 @@ def test_torn_oom_tail_amends_trials_started_after_last_event(
 
     amendments = [row for row in events if row["type"] == "trial_measurement_amended"]
     assert [row["trial"] for row in amendments] == ["task-a-arm-a-trial"]
+    warnings = [row["name"] for row in events if row["type"] == "launch_warning"]
+    assert warnings == ["sampling", "limits"]
     assert amendments[0]["unmeasured_reason"] == "telemetry_damaged"
 
 
