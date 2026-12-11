@@ -17,6 +17,10 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 - OpenRouter's daily free-model cap (`Rate limit exceeded: free-models-per-day`) now counts as an exhausted quota, which halts the run, instead of a short rate limit that was retried and could be scored as failed trials.
 - The OpenCode config no longer pins `temperature` 0.6 and `top_p` 0.95. Only OpenCode 1.x forwarded those values, so 1.x arms sampled at 0.6/0.95 while 2.x arms used the provider's defaults. Model cards can now declare `sampling` (`temperature`, `top_p`; `{}` for provider defaults), which the proxy applies to every request whatever the harness sends. They can also declare `limits` (`context`, `output`), which replace the fixed 1,048,576/384,000 told to OpenCode. `hrr run` logs and records a `launch_warning` run event before the canary when a card declares no `sampling` or `limits`, or offers variants that neither the job nor the card selects. Runs on cards without `sampling` now send no sampling values from OpenCode 1.x, so their 1.x arms are not comparable with earlier runs.
 
+### Internal
+
+- Set the package version to 0.1.11.
+
 
 ## 0.1.10 (2026-12-05)
 
