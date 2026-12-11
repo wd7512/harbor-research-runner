@@ -767,12 +767,18 @@ def test_run_uses_the_instruction_variant_and_records_its_hashes(
     asyncio.run(agent.install(environment))
     asyncio.run(agent.run(original, environment, None))
 
+    written = next(
+        call["command"]
+        for call in environment.calls
+        if "/tmp/hrr/instruction.txt" in call["command"]
+    )
     command = next(
         call["command"] for call in environment.calls if "--format=json" in call["command"]
     )
     record = json.loads((tmp_path / "instruction.json").read_text(encoding="utf-8"))
-    assert variant in command
-    assert original not in command
+    assert variant in written
+    assert original not in written
+    assert variant not in command
     assert record == {
         "original_sha256": digest,
         "sent_sha256": hashlib.sha256(variant.encode("utf-8")).hexdigest(),
@@ -804,6 +810,16 @@ def test_run_without_instruction_variants_records_identical_hashes(
     assert record == {"original_sha256": digest, "sent_sha256": digest}
 
 
+def _instruction_sent_before(commands: list[str], run_command: str) -> str:
+    """The instruction text of the last instruction-file write before a run command."""
+    writes = [
+        command
+        for command in commands[: commands.index(run_command)]
+        if "/tmp/hrr/instruction.txt" in command and "--format=json" not in command
+    ]
+    return shlex.split(writes[-1].split("printf '%s' ", 1)[1].rsplit(" > ", 1)[0])[0]
+
+
 def test_plan_first_runs_plan_then_builds_from_its_text(make_agent, tmp_path: Path) -> None:
     agent = make_agent(prompting="plan-first")
     environment = _FakeEnvironment()
@@ -820,9 +836,11 @@ def test_plan_first_runs_plan_then_builds_from_its_text(make_agent, tmp_path: Pa
     assert commands.index(config_command) < commands.index(calls[0])
     assert _config_payload(config_command)["provider"]["ahe"]["options"]["baseURL"] == _PROXY_URL
     assert "--agent plan" in calls[0]
-    assert "original instruction" in calls[0]
-    assert "1. Create `count.py` in the working directory." in calls[1]
-    assert "original instruction" not in calls[1]
+    assert _instruction_sent_before(commands, calls[0]) == "original instruction"
+    assert "1. Create `count.py` in the working directory." in _instruction_sent_before(
+        commands, calls[1]
+    )
+    assert "original instruction" not in calls[0] + calls[1]
     assert "tee /logs/agent/opencode-plan.txt" in calls[0]
     plan_write = next(call for call in environment.calls if "plan.md" in call["command"])
     assert (
@@ -845,13 +863,12 @@ def test_plan_first_uses_the_instruction_variant_for_its_plan_command(
     asyncio.run(agent.install(environment))
     asyncio.run(agent.run(original, environment, None))
 
+    commands = [call["command"] for call in environment.calls]
     plan_command = next(
-        call["command"]
-        for call in environment.calls
-        if "--agent plan" in call["command"] and "--format=json" in call["command"]
+        command for command in commands if "--agent plan" in command and "--format=json" in command
     )
-    assert variant in plan_command
-    assert original not in plan_command
+    assert _instruction_sent_before(commands, plan_command) == variant
+    assert original not in "".join(commands)
 
 
 def test_plan_continue_builds_in_the_plan_session(make_agent, tmp_path: Path) -> None:
@@ -868,7 +885,7 @@ def test_plan_continue_builds_in_the_plan_session(make_agent, tmp_path: Path) ->
     assert len(calls) == 2
     assert "--session ses_e0459ffadffeomydGE6ILWlpKj" in calls[1]
     assert "--agent build" in calls[1]
-    assert "-- Go" in calls[1]
+    assert _instruction_sent_before(commands, calls[1]) == "Go"
     assert "1. Create `count.py`" not in calls[1]
     assert "--agent plan" in calls[0]
     assert "tee /logs/agent/opencode-plan.txt" in calls[0]
@@ -1094,3 +1111,20 @@ def test_agent_import_path_maps_each_supported_harness() -> None:
 def test_agent_import_path_refuses_unknown_harness() -> None:
     with pytest.raises(ValueError, match="unknown harness"):
         agent_import_path("other")
+
+
+def test_run_writes_the_instruction_to_a_file_before_the_run_command(make_agent) -> None:
+    instruction = "Run the server.py file and keep it running in the background."
+    agent = make_agent()
+    environment = _FakeEnvironment()
+
+    asyncio.run(agent.install(environment))
+    asyncio.run(agent.run(instruction, environment, None))
+
+    commands = [call["command"] for call in environment.calls]
+    written = next(i for i, c in enumerate(commands) if "/tmp/hrr/instruction.txt" in c)
+    run = next(i for i, c in enumerate(commands) if "--format=json" in c)
+    assert written < run
+    assert instruction in commands[written]
+    assert "server.py" not in commands[run]
+    assert "</tmp/hrr/instruction.txt " in commands[run]

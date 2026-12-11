@@ -8,7 +8,7 @@ from email.utils import parsedate_to_datetime
 
 QUOTA_HORIZON_S = 900
 
-STRONG_QUOTA_MARKERS = ("usagelimit",)
+STRONG_QUOTA_MARKERS = ("usagelimit", "free-models-per-day")
 QUOTA_PHRASE_MARKERS = ("usage limit", "usage-limit")
 KNOWN_BURST_MARKERS = ("ratelimit", "rate limit", "rate-limit")
 
