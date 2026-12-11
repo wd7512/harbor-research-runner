@@ -54,6 +54,27 @@ def test_quota_on_usage_limit_phrasing() -> None:
     )
 
 
+def test_quota_on_openrouter_free_models_per_day() -> None:
+    body = json.dumps(
+        {
+            "error": {
+                "message": "Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day",
+                "code": 429,
+            }
+        }
+    )
+
+    assert _classify_429(body, None) == "quota_exhausted"
+
+
+def test_rate_limit_on_openrouter_free_models_per_min() -> None:
+    body = json.dumps(
+        {"error": {"message": "Rate limit exceeded: free-models-per-min.", "code": 429}}
+    )
+
+    assert _classify_429(body, None) == "rate_limited"
+
+
 def test_short_retry_after_overrules_quota_marker() -> None:
     body = json.dumps({"error": {"type": "FreeUsageLimitError"}})
 

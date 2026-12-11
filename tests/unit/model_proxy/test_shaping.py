@@ -124,3 +124,33 @@ def test_request_shaping_reports_only_present_card_declared_keys():
         body, {"request": {"drop_request_keys": ["temperature", "top_p"]}}
     ) == ["temperature"]
     assert request_keys_to_drop(body, {"request": {"drop_request_keys": ["top_p"]}}) == []
+
+
+def test_card_sampling_overrides_what_the_harness_sent():
+    body = {"model": "m", "messages": [], "temperature": 0.6, "top_p": 0.95}
+
+    shaped = shape_request(body, {"sampling": {"temperature": 1.0, "top_p": 0.9}})
+
+    assert shaped["temperature"] == 1.0
+    assert shaped["top_p"] == 0.9
+    assert body["temperature"] == 0.6
+
+
+def test_card_sampling_is_added_when_the_harness_sent_none():
+    shaped = shape_request({"model": "m", "messages": []}, {"sampling": {"temperature": 0.3}})
+
+    assert shaped == {"model": "m", "messages": [], "temperature": 0.3}
+
+
+def test_empty_card_sampling_leaves_the_body_unchanged():
+    body = {"model": "m", "messages": [], "temperature": 0.6}
+
+    assert shape_request(body, {"sampling": {}}) == body
+
+
+def test_card_sampling_applies_after_request_shaping():
+    card = {"request": {"drop_request_keys": ["top_p"]}, "sampling": {"temperature": 0.2}}
+
+    shaped = shape_request({"model": "m", "top_p": 0.5, "temperature": 0.9}, card)
+
+    assert shaped == {"model": "m", "temperature": 0.2}

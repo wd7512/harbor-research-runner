@@ -202,6 +202,41 @@ def host_network_concurrency_check(job: Job, deps: CheckDeps) -> tuple[bool, str
     )
 
 
+def launch_warnings(job: Job, card: ModelCard) -> list[CheckResult]:
+    """Settings that reach the model but that neither the job nor the model card chooses."""
+    warnings: list[CheckResult] = []
+    if card.sampling is None:
+        warnings.append(
+            CheckResult(
+                "sampling",
+                False,
+                f"model card {card.id!r} declares no sampling: temperature and top_p are whatever "
+                "each harness release sends, else the provider's defaults, so they can differ "
+                "between arms; declare `sampling` on the card ({} for provider defaults)",
+            )
+        )
+    if card.limits is None:
+        warnings.append(
+            CheckResult(
+                "limits",
+                False,
+                f"model card {card.id!r} declares no limits: the harness is told a context of "
+                f"{defaults.HARNESS_CONTEXT_LIMIT} and an output of {defaults.HARNESS_OUTPUT_LIMIT} "
+                "tokens, which may not match the model; declare `limits` on the card",
+            )
+        )
+    if card.variants and job.variant is None and card.default_variant is None:
+        warnings.append(
+            CheckResult(
+                "variant",
+                False,
+                f"model card {card.id!r} offers variants {', '.join(card.variants)} but neither "
+                "the job nor the card selects one: the provider's default applies",
+            )
+        )
+    return warnings
+
+
 def run_checks(
     job: Job,
     card: ModelCard,
