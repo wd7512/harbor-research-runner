@@ -1,1 +1,0 @@
-OpenRouter's daily free-model cap (`Rate limit exceeded: free-models-per-day`) now counts as an exhausted quota, which halts the run, instead of a short rate limit that was retried and could be scored as failed trials.
