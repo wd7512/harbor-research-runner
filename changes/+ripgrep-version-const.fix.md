@@ -1,0 +1,1 @@
+The OpenCode 1.x image build now reads the ripgrep version when OpenCode declares it as `const VERSION` (as in 1.14.x) as well as `const version`. Before, the version came back empty and the build of such releases failed at the ripgrep download.
