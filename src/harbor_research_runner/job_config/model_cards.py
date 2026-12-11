@@ -19,6 +19,8 @@ class ModelCard:
     reason: str | None
     default_variant: str | None = None
     request: dict | None = None
+    sampling: dict | None = None
+    limits: dict | None = None
 
 
 class ModelCardError(ValueError):
@@ -39,8 +41,12 @@ _FIELDS = {
     "reason",
     "default_variant",
     "request",
+    "sampling",
+    "limits",
 }
-_OPTIONAL_FIELDS = {"default_variant", "request"}
+_OPTIONAL_FIELDS = {"default_variant", "request", "sampling", "limits"}
+_SAMPLING_KEYS = {"temperature", "top_p"}
+_LIMIT_KEYS = {"context", "output"}
 
 
 def _card_relative_path(model_id: str) -> Path:
@@ -176,4 +182,46 @@ def load_card(model_id: str, extra_dir: Path | None = None) -> ModelCard:
                 raise ModelCardError("request session_header must be a non-empty string or null")
     if not isinstance(raw["upstream_model"], str) or not isinstance(raw["id"], str):
         raise ModelCardError("model card id and upstream_model must be strings")
+    if "sampling" in raw and raw["sampling"] is not None:
+        _check_sampling(raw["sampling"], request)
+    if "limits" in raw and raw["limits"] is not None:
+        _check_limits(raw["limits"])
     return ModelCard(**raw)
+
+
+def _is_number(value: object) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _check_sampling(sampling: object, request: dict | None) -> None:
+    if not isinstance(sampling, dict):
+        raise ModelCardError("model card sampling must be an object")
+    unknown = sorted(set(sampling) - _SAMPLING_KEYS)
+    if unknown:
+        raise ModelCardError(f"unknown sampling key(s): {', '.join(unknown)}")
+    if "temperature" in sampling and (
+        not _is_number(sampling["temperature"]) or sampling["temperature"] < 0
+    ):
+        raise ModelCardError("sampling temperature must be a number of at least 0")
+    if "top_p" in sampling and (
+        not _is_number(sampling["top_p"]) or not 0 < sampling["top_p"] <= 1
+    ):
+        raise ModelCardError("sampling top_p must be a number above 0 and at most 1")
+    dropped = (
+        set(request["drop_request_keys"]) if request and "drop_request_keys" in request else set()
+    )
+    clash = sorted(dropped & set(sampling))
+    if clash:
+        raise ModelCardError(f"sampling sets key(s) the card also drops: {', '.join(clash)}")
+
+
+def _check_limits(limits: object) -> None:
+    if not isinstance(limits, dict) or set(limits) != _LIMIT_KEYS:
+        raise ModelCardError("model card limits must have context and output")
+    if any(
+        not isinstance(value, int) or isinstance(value, bool) or value <= 0
+        for value in limits.values()
+    ):
+        raise ModelCardError("model card limits must be positive integers")
+    if limits["output"] > limits["context"]:
+        raise ModelCardError("model card limits output cannot exceed context")

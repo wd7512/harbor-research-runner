@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from harbor_research_runner.harness.opencode_eras import (
+    INSTRUCTION_PATH,
     PROCESS_PATTERN,
     HarnessFacts,
     config_files,
@@ -111,7 +112,7 @@ def test_era_config_and_command_match_examples(
     assert config_files(facts, _MODEL, _PROXY_BASE_URL, None) == {
         _CONFIG_PATH: (_FIXTURES / f"{stem}.json").read_text(encoding="utf-8")
     }
-    assert run_command(facts, _MODEL, _INSTRUCTION, None) == (_FIXTURES / f"{stem}.cmd").read_text(
+    assert run_command(facts, _MODEL, None) == (_FIXTURES / f"{stem}.cmd").read_text(
         encoding="utf-8"
     )
 
@@ -126,7 +127,7 @@ def test_opencode_227_model_flag_follows_run() -> None:
         global_help_text=global_help,
     )
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, None)
+    command = run_command(facts, _MODEL, None)
 
     assert "opencode run --model=" in command
     assert "opencode --model=" not in command
@@ -142,7 +143,7 @@ def test_opencode_1195_model_flag_precedes_run() -> None:
         global_help_text=global_help,
     )
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, None)
+    command = run_command(facts, _MODEL, None)
 
     assert "opencode --model=" in command
     assert " --model=ahe/mimo-v2.5 run " in command
@@ -245,7 +246,7 @@ def test_global_model_flag_places_model_before_run() -> None:
         global_help_text="opencode --help\n-m, --model  model to use\n",
     )
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, None)
+    command = run_command(facts, _MODEL, None)
 
     assert "[ -f ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh; " in command
     assert "/usr/local/bin/opencode --model=ahe/mimo-v2.5 run --format=json " in command
@@ -254,7 +255,7 @@ def test_global_model_flag_places_model_before_run() -> None:
 def test_run_scoped_model_flag_places_model_after_run() -> None:
     facts = HarnessFacts(version="2.0.32", help_text=_HELP_V2, era="v2")
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, None)
+    command = run_command(facts, _MODEL, None)
 
     assert "/usr/local/bin/opencode run --model=ahe/mimo-v2.5 --format=json " in command
 
@@ -290,7 +291,7 @@ def test_run_command_includes_only_advertised_flags(
 ) -> None:
     facts = HarnessFacts(version="1.18.25", help_text=help_text, era="modern-v1")
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, None)
+    command = run_command(facts, _MODEL, None)
 
     for snippet in contains:
         assert snippet in command
@@ -301,7 +302,7 @@ def test_run_command_includes_only_advertised_flags(
 def test_v2_routes_variant_as_model_suffix_and_drops_flag() -> None:
     facts = HarnessFacts(version="2.0.32", help_text=_HELP_V2, era="v2")
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, "high")
+    command = run_command(facts, _MODEL, "high")
 
     assert "--model=ahe/mimo-v2.5#high" in command
     assert "--variant" not in command
@@ -310,7 +311,7 @@ def test_v2_routes_variant_as_model_suffix_and_drops_flag() -> None:
 def test_v1_passes_variant_flag_through_untouched() -> None:
     facts = HarnessFacts(version="1.18.25", help_text=_HELP_1X, era="modern-v1")
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, "high")
+    command = run_command(facts, _MODEL, "high")
 
     assert "--model=ahe/mimo-v2.5 " in command
     assert "#high" not in command
@@ -320,7 +321,7 @@ def test_v1_passes_variant_flag_through_untouched() -> None:
 def test_legacy_never_passes_variant_flag() -> None:
     facts = HarnessFacts(version="1.0.223", help_text=_HELP_1X, era="legacy-v1.0")
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, "high")
+    command = run_command(facts, _MODEL, "high")
 
     assert "--variant" not in command
     assert "#high" not in command
@@ -330,27 +331,32 @@ def test_v1_quotes_hostile_variant() -> None:
     facts = HarnessFacts(version="1.18.25", help_text=_HELP_1X, era="modern-v1")
     variant = "high; rm -rf /"
 
-    command = run_command(facts, _MODEL, _INSTRUCTION, variant)
+    command = run_command(facts, _MODEL, variant)
 
     assert f"--variant {shlex.quote(variant)} " in command
     assert f"--variant {variant} " not in command
 
 
-def test_run_command_quotes_hostile_instruction() -> None:
-    facts = HarnessFacts(version="1.18.25", help_text=_HELP_1X, era="modern-v1")
+@pytest.mark.parametrize(("_stem", "version", "help_text", "era"), _GOLDEN_CASES)
+def test_run_command_reads_the_instruction_from_a_file_not_an_argument(
+    _stem: str, version: str, help_text: str, era: str
+) -> None:
+    facts = HarnessFacts(version=version, help_text=help_text, era=era)
 
-    command = run_command(facts, "ahe/m", "say 'hi'; rm -rf /", None)
+    command = run_command(facts, _MODEL, None, agent="build", session="s")
 
-    assert shlex.quote("say 'hi'; rm -rf /") in command
+    assert f"<{INSTRUCTION_PATH} " in command
+    assert " -- " not in command
+    assert "</dev/null" not in command
 
 
 def test_run_command_quotes_session_id() -> None:
     facts = HarnessFacts(version="2.3.2", help_text="--agent\n--session\n", era="v2")
     session = "session id; touch marker"
 
-    command = run_command(facts, _MODEL, "Go", None, agent="build", session=session)
+    command = run_command(facts, _MODEL, None, agent="build", session=session)
 
-    assert f"--session {shlex.quote(session)} --agent build -- Go" in command
+    assert f"--session {shlex.quote(session)} --agent build 2>&1" in command
 
 
 @pytest.mark.parametrize(
@@ -390,7 +396,7 @@ def test_run_command_rejects_shell_unsafe_model(model: str) -> None:
     facts = HarnessFacts(version="1.18.25", help_text=_HELP_1X, era="modern-v1")
 
     with pytest.raises(ValueError, match="shell-safe"):
-        run_command(facts, model, _INSTRUCTION, None)
+        run_command(facts, model, None)
 
 
 @pytest.mark.parametrize(
@@ -408,7 +414,7 @@ def test_run_command_rejects_shell_unsafe_model(model: str) -> None:
 def test_run_command_accepts_safe_model(model: str) -> None:
     facts = HarnessFacts(version="1.18.25", help_text=_HELP_1X, era="modern-v1")
 
-    command = run_command(facts, model, _INSTRUCTION, None)
+    command = run_command(facts, model, None)
 
     assert f"--model={model} " in command
 
@@ -474,9 +480,7 @@ def test_v1_config_emits_variant_map_and_folds_default() -> None:
     entry = config["provider"]["ahe"]["models"][_MODEL_ID]
 
     assert entry["variants"] == _VARIANTS_A
-    assert entry["options"]["temperature"] == 0.6
-    assert entry["options"]["top_p"] == 0.95
-    assert entry["options"]["reasoningEffort"] == "high"
+    assert entry["options"] == {"reasoningEffort": "high"}
 
 
 def test_legacy_config_folds_selected_variant_and_writes_no_variant_map() -> None:
@@ -496,7 +500,7 @@ def test_legacy_config_folds_selected_variant_and_writes_no_variant_map() -> Non
     entry = config["provider"]["ahe"]["models"][_MODEL_ID]
 
     assert "variants" not in entry
-    assert entry["options"] == {"temperature": 0.6, "top_p": 0.95, **_VARIANTS_A[selected]}
+    assert entry["options"] == _VARIANTS_A[selected]
 
 
 def test_legacy_config_without_selection_folds_the_default() -> None:
@@ -511,7 +515,7 @@ def test_legacy_config_without_selection_folds_the_default() -> None:
     entry = config["provider"]["ahe"]["models"][_MODEL_ID]
 
     assert "variants" not in entry
-    assert entry["options"] == {"temperature": 0.6, "top_p": 0.95, **_VARIANTS_A[default]}
+    assert entry["options"] == _VARIANTS_A[default]
 
 
 def test_v2_config_emits_variant_array_and_folds_default() -> None:
@@ -532,8 +536,7 @@ def test_v2_config_emits_variant_array_and_folds_default() -> None:
     assert entry["variants"] == [
         {"id": variant_id, "settings": settings} for variant_id, settings in _VARIANTS_B.items()
     ]
-    assert entry["settings"]["temperature"] == 0.6
-    assert entry["settings"]["top_p"] == 0.95
+    assert "temperature" not in entry["settings"]
     assert entry["settings"]["reasoningEffort"] == "max"
     assert entry["settings"]["verbosity"] == "high"
 
@@ -562,14 +565,31 @@ def test_config_rejects_variant_absent_from_supplied_map(
         )
 
 
-def test_config_pins_sampling() -> None:
+def test_config_writes_no_sampling() -> None:
     for _stem, version, help_text, era in _GOLDEN_CASES:
         facts = HarnessFacts(version=version, help_text=help_text, era=era)
         config = json.loads(config_files(facts, _MODEL, _PROXY_BASE_URL, None)[_CONFIG_PATH])
         entry = config.get("providers", config.get("provider"))["ahe"]["models"][_MODEL_ID]
         settings = entry.get("settings", entry.get("options"))
-        assert settings["temperature"] == 0.6
-        assert settings["top_p"] == 0.95
+        assert "temperature" not in settings
+        assert "top_p" not in settings
+
+
+def test_config_takes_limits_from_the_card_else_the_defaults() -> None:
+    for _stem, version, help_text, era in _GOLDEN_CASES:
+        facts = HarnessFacts(version=version, help_text=help_text, era=era)
+        given = json.loads(
+            config_files(
+                facts, _MODEL, _PROXY_BASE_URL, None, limits={"context": 131072, "output": 8192}
+            )[_CONFIG_PATH]
+        )
+        unset = json.loads(config_files(facts, _MODEL, _PROXY_BASE_URL, None)[_CONFIG_PATH])
+        for config, expected in (
+            (given, {"context": 131072, "output": 8192}),
+            (unset, {"context": 1_048_576, "output": 384_000}),
+        ):
+            entry = config.get("providers", config.get("provider"))["ahe"]["models"][_MODEL_ID]
+            assert entry["limit"] == expected
 
 
 def test_config_never_emits_legacy_api_key() -> None:

@@ -7,6 +7,8 @@ import re
 import shlex
 from dataclasses import dataclass
 
+from harbor_research_runner import defaults
+
 PROCESS_PATTERN = "opencode"
 
 LEGACY_V1_0 = "legacy-v1.0"
@@ -19,6 +21,7 @@ _VERSION_MAJOR_RE = re.compile(r"^(\d+)\.")
 
 _OPENCODE_BIN = "/usr/local/bin/opencode"
 _AGENT_LOG_PATH = "/logs/agent/opencode.txt"
+INSTRUCTION_PATH = "/tmp/hrr/instruction.txt"
 _CONFIG_PATH = "~/.config/opencode/opencode.json"
 
 _TITLE_SUPPRESS_PROVIDER = "_title_suppress"
@@ -26,11 +29,6 @@ _TITLE_SUPPRESS_MODEL = "title-suppress"
 _TITLE_SUPPRESS_BASE_URL = "http://192.0.2.1:1"
 _TITLE_SUPPRESS_API_KEY = "noop"
 _OPENAI_COMPATIBLE_PACKAGE = "@opencode/ai/providers/openai-compatible"
-
-_TEMPERATURE = 0.6
-_TOP_P = 0.95
-_CONTEXT_LIMIT = 1_048_576
-_OUTPUT_LIMIT = 384_000
 
 _SAFE_MODEL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:/@+-]*$")
 
@@ -71,8 +69,17 @@ def config_files(
     *,
     variants: dict[str, dict] | None = None,
     default_variant: str | None = None,
+    limits: dict[str, int] | None = None,
 ) -> dict[str, str]:
-    """The OpenCode config text to write, keyed by container path."""
+    """The OpenCode config text to write, keyed by container path.
+
+    Sampling is not written here: the proxy applies the model card's sampling to every request,
+    because OpenCode releases differ in whether they forward configured sampling values.
+    """
+    model_limits = limits or {
+        "context": defaults.HARNESS_CONTEXT_LIMIT,
+        "output": defaults.HARNESS_OUTPUT_LIMIT,
+    }
     supplied_variants = variants or {}
     _require_known_variant(variant, supplied_variants, "selected")
     _require_known_variant(default_variant, supplied_variants, "default")
@@ -80,17 +87,25 @@ def config_files(
         return {}
     provider, model_id = model.split("/", 1)
     if facts.era == V2:
-        config = _v2_config(provider, model_id, proxy_base_url, supplied_variants, default_variant)
+        config = _v2_config(
+            provider, model_id, proxy_base_url, supplied_variants, default_variant, model_limits
+        )
     elif facts.era == LEGACY_V1_0:
         # 1.0.x has no ``run --variant`` (added in 1.1.1): bake the selected variant into
         # the model's options and write no variant map.
         selected = variant if variant is not None else default_variant
         config = _v1_config(
-            provider, model_id, proxy_base_url, facts.era, supplied_variants, selected
+            provider, model_id, proxy_base_url, facts.era, supplied_variants, selected, model_limits
         )
     else:
         config = _v1_config(
-            provider, model_id, proxy_base_url, facts.era, supplied_variants, default_variant
+            provider,
+            model_id,
+            proxy_base_url,
+            facts.era,
+            supplied_variants,
+            default_variant,
+            model_limits,
         )
     return {_CONFIG_PATH: json.dumps(config, indent=2)}
 
@@ -98,16 +113,20 @@ def config_files(
 def run_command(
     facts: HarnessFacts,
     model: str,
-    instruction: str,
     variant: str | None,
     *,
     agent: str | None = None,
     session: str | None = None,
     log_path: str = _AGENT_LOG_PATH,
 ) -> str:
-    """The in-container ``opencode run`` command for the probed capabilities."""
+    """The in-container ``opencode run`` command for the probed capabilities.
+
+    The instruction is read from INSTRUCTION_PATH on standard input, never passed as an argument:
+    an argument shows in OpenCode's process command line, where an agent cleaning up processes by
+    name can match it and kill its own harness. Every era reads piped input as the message when
+    no message argument is given.
+    """
     _require_shell_safe_model_name(model)
-    escaped_instruction = shlex.quote(instruction)
     model_value = model
     variant_flag = ""
     if facts.era == V2:
@@ -131,8 +150,8 @@ def run_command(
     return (
         "[ -f ~/.nvm/nvm.sh ] && . ~/.nvm/nvm.sh; "
         f"{invocation}{variant_flag}{thinking_flag}"
-        f"{skip_permissions_flag}{session_flag}{agent_flag}-- {escaped_instruction} "
-        f"2>&1 </dev/null | stdbuf -oL tee {shlex.quote(log_path)}"
+        f"{skip_permissions_flag}{session_flag}{agent_flag}"
+        f"2>&1 <{INSTRUCTION_PATH} | stdbuf -oL tee {shlex.quote(log_path)}"
     )
 
 
@@ -143,6 +162,7 @@ def _v1_config(
     era: str,
     variants: dict[str, dict],
     default_variant: str | None,
+    limits: dict[str, int],
 ) -> dict[str, object]:
     provider_options: dict[str, object] = {
         "baseURL": proxy_base_url,
@@ -162,6 +182,7 @@ def _v1_config(
                         "options",
                         variants,
                         default_variant,
+                        limits,
                         cli_2x=False,
                         emit_variant_map=era != LEGACY_V1_0,
                     )
@@ -203,6 +224,7 @@ def _v2_config(
     proxy_base_url: str,
     variants: dict[str, dict],
     default_variant: str | None,
+    limits: dict[str, int],
 ) -> dict[str, object]:
     return {
         "$schema": "https://opencode.ai/config.json",
@@ -216,7 +238,7 @@ def _v2_config(
                 },
                 "models": {
                     model_id: _model_entry(
-                        model_id, "settings", variants, default_variant, cli_2x=True
+                        model_id, "settings", variants, default_variant, limits, cli_2x=True
                     )
                 },
             },
@@ -247,17 +269,18 @@ def _model_entry(
     settings_key: str,
     variants: dict[str, dict],
     default_variant: str | None,
+    limits: dict[str, int],
     *,
     cli_2x: bool,
     emit_variant_map: bool = True,
 ) -> dict[str, object]:
-    base: dict[str, object] = {"temperature": _TEMPERATURE, "top_p": _TOP_P}
+    base: dict[str, object] = {}
     if default_variant is not None:
         base.update(variants[default_variant])
     entry: dict[str, object] = {
         "name": model_id,
         "tool_call": True,
-        "limit": {"context": _CONTEXT_LIMIT, "output": _OUTPUT_LIMIT},
+        "limit": {"context": limits["context"], "output": limits["output"]},
         settings_key: base,
     }
     if variants and emit_variant_map:

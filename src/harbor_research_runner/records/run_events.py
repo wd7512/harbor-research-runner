@@ -34,6 +34,14 @@ class LaunchCheck(_Event):
 
 
 @dataclass(frozen=True)
+class LaunchWarning(_Event):
+    t: float
+    name: str
+    detail: str
+    type: str = "launch_warning"
+
+
+@dataclass(frozen=True)
 class HarborStart(_Event):
     t: float
     pass_number: int
@@ -131,6 +139,7 @@ _EVENT_TYPES = {
     for event in (
         Launch,
         LaunchCheck,
+        LaunchWarning,
         HarborStart,
         HarborExit,
         StopLaunchingAt,

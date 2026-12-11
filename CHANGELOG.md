@@ -4,6 +4,24 @@ Entries are built from the fragments in `changes/` at release time (`uv run town
 
 <!-- towncrier release notes start -->
 
+## 0.1.11 (2026-12-11)
+
+### Added
+
+- Add the model card `opencodego/muse-ember-1.1-free` (Muse Ember 1.1, free on OpenCode Go). It offers no reasoning-effort variants, so requests carry no `reasoning_effort` and the model reasons at its provider default, `max`; the route passes a setting through when one is sent.
+- Add the model card `openrouter/meta/muse-ember-1.1:free` (Muse Ember 1.1, free on OpenRouter).
+
+### Fixed
+
+- OpenCode now reads the instruction on standard input from `/tmp/hrr/instruction.txt`, written before each `opencode run`, instead of taking it as a command-line argument. As an argument the instruction appeared in OpenCode's process command line. An agent stopping processes by name could then kill its own harness: in one trial it sent SIGTERM to every process mentioning `server.py`, which the instruction named. This changes how every OpenCode release receives its prompt (1.0.x now gets a leading rather than a trailing newline), so runs before and after this change are not strictly comparable. ([#299](https://github.com/wd7512/harbor-research-runner/issues/299))
+- OpenRouter's daily free-model cap (`Rate limit exceeded: free-models-per-day`) now counts as an exhausted quota, which halts the run, instead of a short rate limit that was retried and could be scored as failed trials.
+- The OpenCode config no longer pins `temperature` 0.6 and `top_p` 0.95. Only OpenCode 1.x forwarded those values, so 1.x arms sampled at 0.6/0.95 while 2.x arms used the provider's defaults. Model cards can now declare `sampling` (`temperature`, `top_p`; `{}` for provider defaults), which the proxy applies to every request whatever the harness sends. They can also declare `limits` (`context`, `output`), which replace the fixed 1,048,576/384,000 told to OpenCode. `hrr run` logs and records a `launch_warning` run event before the canary when a card declares no `sampling` or `limits`, or offers variants that neither the job nor the card selects. Runs on cards without `sampling` now send no sampling values from OpenCode 1.x, so their 1.x arms are not comparable with earlier runs.
+
+### Internal
+
+- Set the package version to 0.1.11.
+
+
 ## 0.1.10 (2026-12-05)
 
 ### Fixed
