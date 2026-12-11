@@ -222,6 +222,15 @@ def test_sampling_and_limits_are_optional(tmp_path: Path) -> None:
     assert card.limits is None
 
 
+def test_null_sampling_and_limits_are_the_same_as_absent(tmp_path: Path) -> None:
+    _write_card(tmp_path, sampling=None, limits=None)
+
+    card = load_card("provider/model", tmp_path)
+
+    assert card.sampling is None
+    assert card.limits is None
+
+
 @pytest.mark.parametrize(
     "sampling",
     [

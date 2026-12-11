@@ -182,9 +182,9 @@ def load_card(model_id: str, extra_dir: Path | None = None) -> ModelCard:
                 raise ModelCardError("request session_header must be a non-empty string or null")
     if not isinstance(raw["upstream_model"], str) or not isinstance(raw["id"], str):
         raise ModelCardError("model card id and upstream_model must be strings")
-    if "sampling" in raw:
+    if "sampling" in raw and raw["sampling"] is not None:
         _check_sampling(raw["sampling"], request)
-    if "limits" in raw:
+    if "limits" in raw and raw["limits"] is not None:
         _check_limits(raw["limits"])
     return ModelCard(**raw)
 
