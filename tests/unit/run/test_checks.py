@@ -23,6 +23,7 @@ from harbor_research_runner.run.checks import (
     CheckDeps,
     CheckResult,
     host_resources_check,
+    launch_warnings,
     machine_check_launch_checks,
     proxy_port_free_check,
     resolve_tasks,
@@ -1569,3 +1570,39 @@ def test_failed_check_records_exception_message_or_type(tmp_path: Path, message:
 
     assert result.ok is False
     assert result.detail == (message or "RuntimeError")
+
+
+def test_launch_warnings_name_unset_sampling_limits_and_variant() -> None:
+    warnings = launch_warnings(_job(), _card(variants={"high": {"reasoningEffort": "high"}}))
+
+    assert [warning.name for warning in warnings] == ["sampling", "limits", "variant"]
+    assert "provider's defaults" in warnings[0].detail
+    assert "1048576" in warnings[1].detail
+    assert "high" in warnings[2].detail
+
+
+def test_launch_warnings_are_empty_when_the_card_and_job_choose_everything() -> None:
+    card = replace(
+        _card(variants={"high": {"reasoningEffort": "high"}}),
+        sampling={},
+        limits={"context": 131072, "output": 8192},
+    )
+
+    assert launch_warnings(_job(variant="high"), card) == []
+
+
+def test_launch_warnings_accept_the_card_default_variant() -> None:
+    card = replace(
+        _card(variants={"high": {"reasoningEffort": "high"}}),
+        default_variant="high",
+        sampling={"temperature": 1.0},
+        limits={"context": 131072, "output": 8192},
+    )
+
+    assert launch_warnings(_job(), card) == []
+
+
+def test_launch_warnings_skip_the_variant_when_the_card_offers_none() -> None:
+    warnings = launch_warnings(_job(), _card())
+
+    assert "variant" not in [warning.name for warning in warnings]

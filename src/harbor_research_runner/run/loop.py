@@ -36,13 +36,20 @@ from harbor_research_runner.records.run_events import (
     HarborStart,
     Launch,
     LaunchCheck,
+    LaunchWarning,
     Resume,
     StopLaunchingAt,
     final_verdicts,
 )
 from harbor_research_runner.records.trials import CAP_EXEMPT_REASONS
 from harbor_research_runner.run import canary, process_group, watch
-from harbor_research_runner.run.checks import CheckDeps, CheckResult, resolve_tasks, run_checks
+from harbor_research_runner.run.checks import (
+    CheckDeps,
+    CheckResult,
+    launch_warnings,
+    resolve_tasks,
+    run_checks,
+)
 from harbor_research_runner.run.tool_identity import ToolIdentity
 from harbor_research_runner.run.watch import WatchResult
 from harbor_research_runner.trial_validity.verdict import Verdict
@@ -469,6 +476,9 @@ def run_job(
             environment,
             deps.checks,
         )
+        warnings = launch_warnings(job, card)
+        for warning in warnings:
+            logger.warning("launch warning (%s): %s", warning.name, warning.detail)
         task_names = resolve_tasks(job, machine_check)
         session = RunSession.create(
             job=job,
@@ -484,6 +494,8 @@ def run_job(
             tool=deps.tool,
             host=host,
         )
+        for warning in warnings:
+            session.event(LaunchWarning(deps.now(), warning.name, warning.detail))
         session.stop_launching_at = stop_launching_at
         session.stop_launching_at_epoch = _deadline_timestamp(stop_launching_at)
         log_handler = _attach_run_log(session.run_dir)

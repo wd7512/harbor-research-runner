@@ -480,9 +480,7 @@ def test_v1_config_emits_variant_map_and_folds_default() -> None:
     entry = config["provider"]["ahe"]["models"][_MODEL_ID]
 
     assert entry["variants"] == _VARIANTS_A
-    assert entry["options"]["temperature"] == 0.6
-    assert entry["options"]["top_p"] == 0.95
-    assert entry["options"]["reasoningEffort"] == "high"
+    assert entry["options"] == {"reasoningEffort": "high"}
 
 
 def test_legacy_config_folds_selected_variant_and_writes_no_variant_map() -> None:
@@ -502,7 +500,7 @@ def test_legacy_config_folds_selected_variant_and_writes_no_variant_map() -> Non
     entry = config["provider"]["ahe"]["models"][_MODEL_ID]
 
     assert "variants" not in entry
-    assert entry["options"] == {"temperature": 0.6, "top_p": 0.95, **_VARIANTS_A[selected]}
+    assert entry["options"] == _VARIANTS_A[selected]
 
 
 def test_legacy_config_without_selection_folds_the_default() -> None:
@@ -517,7 +515,7 @@ def test_legacy_config_without_selection_folds_the_default() -> None:
     entry = config["provider"]["ahe"]["models"][_MODEL_ID]
 
     assert "variants" not in entry
-    assert entry["options"] == {"temperature": 0.6, "top_p": 0.95, **_VARIANTS_A[default]}
+    assert entry["options"] == _VARIANTS_A[default]
 
 
 def test_v2_config_emits_variant_array_and_folds_default() -> None:
@@ -538,8 +536,7 @@ def test_v2_config_emits_variant_array_and_folds_default() -> None:
     assert entry["variants"] == [
         {"id": variant_id, "settings": settings} for variant_id, settings in _VARIANTS_B.items()
     ]
-    assert entry["settings"]["temperature"] == 0.6
-    assert entry["settings"]["top_p"] == 0.95
+    assert "temperature" not in entry["settings"]
     assert entry["settings"]["reasoningEffort"] == "max"
     assert entry["settings"]["verbosity"] == "high"
 
@@ -568,14 +565,31 @@ def test_config_rejects_variant_absent_from_supplied_map(
         )
 
 
-def test_config_pins_sampling() -> None:
+def test_config_writes_no_sampling() -> None:
     for _stem, version, help_text, era in _GOLDEN_CASES:
         facts = HarnessFacts(version=version, help_text=help_text, era=era)
         config = json.loads(config_files(facts, _MODEL, _PROXY_BASE_URL, None)[_CONFIG_PATH])
         entry = config.get("providers", config.get("provider"))["ahe"]["models"][_MODEL_ID]
         settings = entry.get("settings", entry.get("options"))
-        assert settings["temperature"] == 0.6
-        assert settings["top_p"] == 0.95
+        assert "temperature" not in settings
+        assert "top_p" not in settings
+
+
+def test_config_takes_limits_from_the_card_else_the_defaults() -> None:
+    for _stem, version, help_text, era in _GOLDEN_CASES:
+        facts = HarnessFacts(version=version, help_text=help_text, era=era)
+        given = json.loads(
+            config_files(
+                facts, _MODEL, _PROXY_BASE_URL, None, limits={"context": 131072, "output": 8192}
+            )[_CONFIG_PATH]
+        )
+        unset = json.loads(config_files(facts, _MODEL, _PROXY_BASE_URL, None)[_CONFIG_PATH])
+        for config, expected in (
+            (given, {"context": 131072, "output": 8192}),
+            (unset, {"context": 1_048_576, "output": 384_000}),
+        ):
+            entry = config.get("providers", config.get("provider"))["ahe"]["models"][_MODEL_ID]
+            assert entry["limit"] == expected
 
 
 def test_config_never_emits_legacy_api_key() -> None:

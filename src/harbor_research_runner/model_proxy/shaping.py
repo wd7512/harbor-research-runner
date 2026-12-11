@@ -15,7 +15,15 @@ def request_keys_to_drop(body: dict, card: dict) -> list[str]:
 
 
 def shape_request(body: dict, card: dict) -> dict:
-    """Apply the request transformations declared by a model card."""
+    """Apply the request transformations declared by a model card, then its sampling values."""
+    shaped = _apply_request_block(body, card)
+    sampling = card.get("sampling")
+    if isinstance(sampling, dict):
+        shaped.update(sampling)
+    return shaped
+
+
+def _apply_request_block(body: dict, card: dict) -> dict:
     shaped = dict(body)
     request = card.get("request")
     if not isinstance(request, dict):
